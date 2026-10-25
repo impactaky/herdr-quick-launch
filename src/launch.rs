@@ -1,0 +1,265 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    io::Read,
+    path::Path,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+pub type Result<T> = std::result::Result<T, String>;
+
+pub fn efforts(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "claude" => &["low", "medium", "high", "max"],
+        "codex" => &["none", "minimal", "low", "medium", "high", "xhigh"],
+        _ => &[],
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Selection {
+    pub kind: String,
+    pub model: String,
+    pub effort: String,
+}
+
+impl Selection {
+    pub fn args(&self) -> Result<Vec<String>> {
+        if !efforts(&self.kind).contains(&self.effort.as_str()) {
+            return Err("Invalid agent or effort".into());
+        }
+        if self.model.trim().is_empty()
+            || self.model.starts_with('-')
+            || self.model.chars().any(char::is_control)
+        {
+            return Err("Invalid model".into());
+        }
+        Ok(if self.kind == "claude" {
+            vec![
+                "--model".into(),
+                self.model.clone(),
+                "--effort".into(),
+                self.effort.clone(),
+            ]
+        } else {
+            vec![
+                "--no-daemon".into(),
+                "--model".into(),
+                self.model.clone(),
+                "-c".into(),
+                format!("model_reasoning_effort=\"{}\"", self.effort),
+            ]
+        })
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Request {
+    pub cwd: String,
+    pub prompt: String,
+    pub selection: Selection,
+    pub workspace: Option<String>,
+}
+
+impl Request {
+    pub fn validate(&self) -> Result<()> {
+        self.selection.args()?;
+        if self.prompt.trim().is_empty() {
+            return Err("Write a prompt first".into());
+        }
+        if !Path::new(&self.cwd).is_absolute() || !Path::new(&self.cwd).is_dir() {
+            return Err("cwd must be an existing absolute directory".into());
+        }
+        Ok(())
+    }
+}
+
+pub trait Host {
+    fn call(&mut self, args: &[String]) -> Result<Value>;
+    fn pause(&mut self) {
+        thread::sleep(Duration::from_millis(200));
+    }
+}
+
+#[derive(Clone)]
+pub struct CliHost {
+    pub binary: std::ffi::OsString,
+}
+impl Default for CliHost {
+    fn default() -> Self {
+        Self {
+            binary: std::env::var_os("HERDR_BIN_PATH").unwrap_or_else(|| "herdr".into()),
+        }
+    }
+}
+impl Host for CliHost {
+    fn call(&mut self, args: &[String]) -> Result<Value> {
+        let mut child = Command::new(&self.binary)
+            .args(args)
+            .env_remove("CODEX_THREAD_ID")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        // Drain both pipes while waiting, including large workspace lists and error output.
+        let stdout = child.stdout.take().unwrap();
+        let stderr = child.stderr.take().unwrap();
+        let read = |mut stream: Box<dyn Read + Send>| {
+            thread::spawn(move || {
+                let mut bytes = Vec::new();
+                stream.read_to_end(&mut bytes).map(|_| bytes)
+            })
+        };
+        let out = read(Box::new(stdout));
+        let err = read(Box::new(stderr));
+        let start = Instant::now();
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) if start.elapsed() < Duration::from_secs(75) => {
+                    thread::sleep(Duration::from_millis(10))
+                }
+                Ok(None) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err("Herdr command timed out".to_string());
+                }
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err(e.to_string());
+                }
+            }
+        };
+        let output = out
+            .join()
+            .map_err(|_| "stdout reader failed")?
+            .map_err(|e| e.to_string())?;
+        let error = err
+            .join()
+            .map_err(|_| "stderr reader failed")?
+            .map_err(|e| e.to_string())?;
+        if !status?.success() {
+            return Err(
+                String::from_utf8_lossy(if error.is_empty() { &output } else { &error })
+                    .trim()
+                    .to_string(),
+            );
+        }
+        let response: Value =
+            serde_json::from_slice(&output).map_err(|e| format!("Invalid Herdr response: {e}"))?;
+        response
+            .get("result")
+            .cloned()
+            .ok_or_else(|| format!("Herdr returned no result: {response}"))
+    }
+}
+
+fn words(args: &[&str]) -> Vec<String> {
+    args.iter().map(|s| (*s).into()).collect()
+}
+pub fn label(prompt: &str) -> String {
+    prompt
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(24)
+        .collect()
+}
+
+fn run(request: &Request, host: &mut impl Host) -> Result<()> {
+    request.validate()?;
+    let mut create = match &request.workspace {
+        Some(id) => words(&["tab", "create", "--workspace", id]),
+        None => words(&["workspace", "create"]),
+    };
+    create.extend(words(&[
+        "--cwd",
+        &request.cwd,
+        "--label",
+        &label(&request.prompt),
+        "--env",
+        "CODEX_THREAD_ID=",
+        "--no-focus",
+    ]));
+    let result = host.call(&create)?;
+    let pane = result["root_pane"]["pane_id"]
+        .as_str()
+        .ok_or("Missing created pane ID")?;
+    let mut ready = false;
+    for _ in 0..50 {
+        let response = host.call(&words(&["pane", "process-info", "--pane", pane]))?;
+        let info = &response["process_info"];
+        if let (Some(pid), Some(processes)) = (
+            info["shell_pid"].as_u64(),
+            info["foreground_processes"].as_array(),
+        ) && processes.len() == 1
+            && processes[0]["pid"].as_u64() == Some(pid)
+        {
+            ready = true;
+            break;
+        }
+        host.pause();
+    }
+    if !ready {
+        return Err("Shell readiness timed out".into());
+    }
+    let name = format!(
+        "ql-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    );
+    let mut start = words(&[
+        "agent",
+        "start",
+        &name,
+        "--kind",
+        &request.selection.kind,
+        "--pane",
+        pane,
+        "--timeout",
+        "60000",
+        "--",
+    ]);
+    start.extend(request.selection.args()?);
+    host.call(&start)?;
+    host.call(&words(&[
+        "agent",
+        "wait",
+        pane,
+        "--until",
+        "idle",
+        "--until",
+        "done",
+        "--timeout",
+        "60000",
+    ]))?;
+    // Never retry: a failed response can follow successful delivery.
+    host.call(&words(&["agent", "prompt", pane, &request.prompt]))?;
+    Ok(())
+}
+
+pub fn launch(request: &Request, host: &mut impl Host) -> Result<()> {
+    if let Err(error) = run(request, host) {
+        let body = format!("{error}\n\nPrompt:\n{}", request.prompt);
+        let notification = host.call(&words(&[
+            "notification",
+            "show",
+            "Quick Launch failed",
+            "--body",
+            &body,
+        ]));
+        return Err(match notification {
+            Ok(_) => error,
+            Err(e) => format!("{error}; notification failed: {e}"),
+        });
+    }
+    Ok(())
+}

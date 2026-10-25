@@ -1,0 +1,2 @@
+claude = ["opus", "sonnet", "haiku"]
+codex = ["gpt-6.1-sol", "gpt-6-sol"]
