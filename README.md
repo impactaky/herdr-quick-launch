@@ -57,7 +57,7 @@ codex = ["gpt-6.1-sol", "gpt-6-sol"]
 | claude | low, medium, high, max | `--model <model> --effort <effort>` |
 | codex | none, minimal, low, medium, high, xhigh | `--no-daemon --model <model> -c model_reasoning_effort="<effort>"` |
 
-起動時の選択を `$XDG_STATE_HOME/herdr-quick-launch/preferences.json`（未設定なら `~/.local/state/herdr-quick-launch/preferences.json`）へ保存します。初回は claude / 最初の model / high。入れ先は毎回「新規 workspace」です。prompt 自体は保存しません。
+起動時の選択を `$XDG_STATE_HOME/herdr-quick-launch/preferences.json`（未設定なら `~/.local/state/herdr-quick-launch/preferences.json`）へ保存します。初回は claude / 最初の model / medium。入れ先は毎回「新規 workspace」です。prompt 自体は保存しません。
 
 ## 背景色
 

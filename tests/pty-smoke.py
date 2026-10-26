@@ -92,7 +92,7 @@ def case(binary, directory, input_bytes, launched, restore=False):
         assert mutations[-1]['args'][-1]=='README の誤字を探して\n日本語 ABC $HOME `literal`'
         assert all(c['sid']!=popup_sid for c in mutations),mutations
         saved=json.loads((directory/'state/herdr-quick-launch/preferences.json').read_text())
-        assert saved=={'kind':'claude','model':'opus','effort':'high'},saved
+        assert saved=={'kind':'claude','model':'opus','effort':'medium'},saved
     else:
         assert all(c['args'][:2]==['workspace','list'] for c in calls()),calls()
         if restore:

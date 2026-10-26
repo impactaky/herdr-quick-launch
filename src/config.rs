@@ -63,7 +63,7 @@ impl Models {
             .unwrap_or_else(|| Selection {
                 kind: "claude".into(),
                 model: self.claude[0].clone(),
-                effort: "high".into(),
+                effort: "medium".into(),
             })
     }
 }
