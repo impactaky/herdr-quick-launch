@@ -15,11 +15,13 @@ pub fn state_dir() -> PathBuf {
     xdg("XDG_STATE_HOME", ".local/state").join("herdr-quick-launch")
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Models {
     pub claude: Vec<String>,
     pub codex: Vec<String>,
+    #[serde(default)]
+    pub suggest: crate::suggest::Config,
 }
 impl Models {
     pub fn load(path: Option<&Path>) -> Result<Self> {
@@ -33,6 +35,7 @@ impl Models {
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
         let models: Self = toml::from_str(&text).map_err(|e| e.to_string())?;
+        models.suggest.validate()?;
         for kind in ["claude", "codex"] {
             if models.for_kind(kind).is_empty() {
                 return Err(format!("{kind}: model list is empty"));

@@ -45,6 +45,13 @@ workspace、tab、pane、agent、popup は Herdr の語彙に従います。Quic
 - popup の背景色は Herdr の枠と揃える。実機の色付きセルで比較する。
 - 一覧は下の欄と背景色か枠で区別できる。欄での Enter は一覧を開き、起動しない。
 
+- 入れ先の提案は Jev（Command Code Provider API、model `typesafe/jev`）で行う。capability-router は通さない。
+- 提案はボタンか key を押したときだけ。自動送信しない。
+- 送るのは prompt 全文と workspace の label・repo 名・agent の公開タイトル。Jev は ZDR に対応せず保持され得ることを許容する。
+- key は glolias の alias `herdr-quick-launch-key` から最初の提案時に一度だけ取得し、memory にだけ保持する。disk には書かない。
+- 範囲は入れ先だけ。agent・model・effort は自動で選ばない。
+- 初回の既定は claude / opus / medium。
+
 ## 実装の前提
 
 - `--cwd` で起点を渡す。設定と build、操作方法は [README](../../README.md) を参照。
@@ -55,6 +62,10 @@ workspace、tab、pane、agent、popup は Herdr の語彙に従います。Quic
 - ratatui、crossterm、unicode-width は Herdr 0.9.5 と同じ版を使う。
 - Linux の Herdr server に iTerm2 から ssh 接続し、日本語を IME で入力する。
 - shortcut は `prefix+space`。実機の描画は [使い捨て session での撮影](../capture.md) で確認する。
+
+- Jev: `POST https://api.commandcode.ai/provider/v1/systemone`、`Authorization: Bearer <key>`。body は `model`・`state`・`questions`。choice の `criteria` は候補 ID と説明の object（`new` を含む）。response は `answers.destination.choice`・`confidence`・`probabilities`。`x-cmd-zdr` は付けない。
+- 公開タイトルは `herdr agent list` の `tokens.public_title`。`pane_id` の `:` の前が workspace ID。repo 名は workspace の `worktree.repo_name`。
+- key command・endpoint・model・閾値の設定は [README](../../README.md#入れ先の提案) を参照。PATH に glolias shim がなければ command の絶対パスを設定する。
 
 ## Test case
 

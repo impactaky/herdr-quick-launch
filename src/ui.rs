@@ -1,7 +1,8 @@
 use crate::{
     config::{Models, Palette},
     editor::Editor,
-    launch::{Request, Selection, efforts},
+    launch::{Request, Result, Selection, efforts},
+    suggest::Decision,
 };
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::{
@@ -11,17 +12,25 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph},
 };
 use serde::Deserialize;
+use std::sync::mpsc::{self, Receiver};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Workspace {
     pub workspace_id: String,
     pub label: String,
+    #[serde(default)]
+    pub worktree: Option<Worktree>,
+}
+#[derive(Clone, Debug, Deserialize)]
+pub struct Worktree {
+    pub repo_name: String,
 }
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     Continue,
     Launch,
     Cancel,
+    Suggest,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Geometry {
@@ -30,15 +39,19 @@ pub struct Geometry {
     pub launch: Rect,
     pub cancel: Rect,
     pub help: Rect,
+    pub suggest: Rect,
 }
 impl Geometry {
     pub fn new(area: Rect) -> Self {
         let x = area.x + 1;
         let width = area.width.saturating_sub(2);
         let row = |y, h| Rect::new(x, area.y + y, width, h);
+        let mut fields = [row(6, 1), row(8, 1), row(10, 1), row(12, 1)];
+        fields[3].width = width.saturating_sub(24).max(12);
         Self {
             prompt: row(1, 4),
-            fields: [row(6, 1), row(8, 1), row(10, 1), row(12, 1)],
+            fields,
+            suggest: Rect::new(x + width.saturating_sub(9), area.y + 12, 9, 1),
             launch: Rect::new(x, area.y + 14, 12, 1),
             cancel: Rect::new(x + 14, area.y + 14, 12, 1),
             help: row(16, 1),
@@ -58,6 +71,10 @@ pub struct App {
     pub message: String,
     pub palette: Palette,
     pub prompt_scroll: usize,
+    pub workspaces_loaded: bool,
+    pub suggest_status: String,
+    pub auto_confidence: Option<f64>,
+    suggestion: Option<Receiver<Result<Decision>>>,
 }
 impl App {
     pub fn new(cwd: String, models: Models, selection: Selection, palette: Palette) -> Self {
@@ -73,7 +90,86 @@ impl App {
             menu: None,
             message: String::new(),
             prompt_scroll: 0,
+            workspaces_loaded: false,
+            suggest_status: String::new(),
+            auto_confidence: None,
+            suggestion: None,
         }
+    }
+    pub fn begin_suggestion(
+        &mut self,
+        work: impl FnOnce(String, Vec<Workspace>) -> Result<Decision> + Send + 'static,
+    ) {
+        if self.suggestion.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        self.suggestion = Some(receiver);
+        self.suggest_status = "判定中…".into();
+        self.auto_confidence = None;
+        let prompt = self.editor.text.clone();
+        let workspaces = self.workspaces.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(work(prompt, workspaces));
+        });
+    }
+    pub fn poll_suggestion(&mut self) -> bool {
+        let Some(receiver) = &self.suggestion else {
+            return false;
+        };
+        let result = match receiver.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(_) => Err("Jev: 判定が終了しました".into()),
+        };
+        self.suggestion = None;
+        match result {
+            Ok(d) => {
+                let candidate = if d.choice == "new" {
+                    Some((0, "新規 workspace".to_owned()))
+                } else {
+                    self.workspaces
+                        .iter()
+                        .enumerate()
+                        .find(|(_, w)| w.workspace_id == d.choice)
+                        .map(|(i, w)| (i + 1, w.label.clone()))
+                };
+                if let Some((index, label)) = candidate {
+                    if d.confidence >= self.models.suggest.threshold {
+                        self.workspace = index;
+                        self.auto_confidence = Some(d.confidence);
+                        self.suggest_status.clear();
+                    } else {
+                        self.suggest_status = format!(
+                            "提案なし（最大 {:.0}% {}）",
+                            d.confidence * 100.0,
+                            label.replace(['\n', '\r'], " ")
+                        );
+                    }
+                } else {
+                    self.suggest_status = "Jev: 候補が見つかりません".into();
+                }
+            }
+            Err(e) => self.suggest_status = e,
+        }
+        true
+    }
+    fn suggest(&mut self) -> Action {
+        if self.suggestion.is_some() {
+            return Action::Continue;
+        }
+        if self.editor.text.trim().is_empty() {
+            self.message = "Write a prompt first".into();
+            return Action::Continue;
+        }
+        if !self.workspaces_loaded {
+            self.message = "Workspace list: 読み込みを待ってください".into();
+            return Action::Continue;
+        }
+        self.menu = None;
+        self.focus = 0;
+        self.message.clear();
+        Action::Suggest
     }
     pub fn request(&self) -> Request {
         Request {
@@ -129,14 +225,22 @@ impl App {
             }
             2 => self.selection.model = value.clone(),
             3 => self.selection.effort = value.clone(),
-            4 => self.workspace = i,
+            4 => {
+                self.workspace = i;
+                self.auto_confidence = None;
+                self.suggest_status.clear();
+            }
             _ => {}
         }
         self.menu = None;
     }
     fn submit(&mut self) -> Action {
         match self.request().validate() {
-            Ok(()) => Action::Launch,
+            Ok(()) => {
+                self.suggestion = None;
+                self.suggest_status.clear();
+                Action::Launch
+            }
             Err(error) => {
                 self.message = error;
                 Action::Continue
@@ -173,10 +277,13 @@ impl App {
                 {
                     return Action::Cancel;
                 }
+                if key.code == KeyCode::Char('g') && key.modifiers.contains(KeyModifiers::CONTROL) {
+                    return self.suggest();
+                }
                 if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
                     let backwards =
                         key.code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT);
-                    self.focus = (self.focus + if backwards { 6 } else { 1 }) % 7;
+                    self.focus = (self.focus + if backwards { 7 } else { 1 }) % 8;
                     self.menu = None;
                 } else if let Some(selected) = self.menu {
                     let count = self.choices().len();
@@ -192,6 +299,7 @@ impl App {
                     match self.focus {
                         1..=4 => self.menu = Some(self.current()),
                         6 => return Action::Cancel,
+                        7 => return self.suggest(),
                         _ => return self.submit(),
                     }
                 } else if (1..=4).contains(&self.focus)
@@ -233,6 +341,9 @@ impl App {
                     }
                 }
                 if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+                    if geo.suggest.contains(point) {
+                        return self.suggest();
+                    }
                     if geo.launch.contains(point) {
                         self.menu = None;
                         self.focus = 5;
@@ -345,7 +456,11 @@ impl App {
                 Rect::new(field.right() - 3, field.y, 3, 1),
             );
         }
-        for (label, rect, focus) in [("[ Launch ]", geo.launch, 5), ("[ Cancel ]", geo.cancel, 6)] {
+        for (label, rect, focus) in [
+            ("[ Launch ]", geo.launch, 5),
+            ("[ Cancel ]", geo.cancel, 6),
+            ("[Suggest]", geo.suggest, 7),
+        ] {
             let style = if self.focus == focus {
                 base.fg(p.background).bg(p.accent)
             } else {
@@ -353,8 +468,18 @@ impl App {
             };
             frame.render_widget(Paragraph::new(label).style(style), rect);
         }
+        if let Some(confidence) = self.auto_confidence {
+            frame.render_widget(
+                Paragraph::new(format!("auto {:.0}%", confidence * 100.0)).style(base),
+                Rect::new(geo.suggest.x.saturating_sub(12), geo.suggest.y, 11, 1),
+            );
+        }
+        frame.render_widget(
+            Paragraph::new(self.suggest_status.as_str()).style(base),
+            Rect::new(geo.prompt.x, area.y + 13, area.width - 2, 1),
+        );
         let help = if self.message.is_empty() {
-            "Enter: 決定  Ctrl+J: 改行  Tab: 次へ  Esc: 取消"
+            "Enter: 決定  Ctrl+G: 提案  Ctrl+J: 改行  Esc: 取消"
         } else {
             &self.message
         };

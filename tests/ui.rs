@@ -172,6 +172,7 @@ fn every_control_is_visible_at_140_by_40_seventy_by_fifty_percent() {
             "新規 workspace",
             "Launch",
             "Cancel",
+            "[Suggest]",
         ] {
             assert!(text.contains(label), "missing {label} at {area:?}");
         }
@@ -236,6 +237,7 @@ fn agent_change_refreshes_model_and_effort_and_workspace_selection_keeps_id() {
         .map(|i| Workspace {
             workspace_id: format!("w{i}"),
             label: format!("space {i}"),
+            worktree: None,
         })
         .collect();
     a.focus = 4;
@@ -263,7 +265,7 @@ fn tab_and_shift_tab_move_focus_and_small_resize_does_not_panic() {
     a.event(key(KeyCode::BackTab), AREA);
     assert_eq!(a.focus, 0);
     a.event(key(KeyCode::BackTab), AREA);
-    assert_eq!(a.focus, 6);
+    assert_eq!(a.focus, 7);
     for area in [Rect::new(0, 0, 8, 3), Rect::new(0, 0, 0, 0)] {
         render(&mut a, area);
     }

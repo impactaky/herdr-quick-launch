@@ -17,7 +17,7 @@ use std::{
     os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::mpsc,
+    sync::{Arc, Mutex, mpsc},
     time::Duration,
 };
 
@@ -87,6 +87,9 @@ impl Drop for Screen {
 fn popup(cwd: String, models: Models, palette: Palette, measure: bool) -> Result<()> {
     let state = config::state_dir();
     let selection = models.selection(&state);
+    let service = Arc::new(Mutex::new(herdr_quick_launch::suggest::Service::new(
+        models.suggest.clone(),
+    )));
     let mut app = App::new(cwd, models, selection, palette);
     enable_raw_mode().map_err(|e| e.to_string())?;
     let _screen = Screen;
@@ -119,10 +122,13 @@ fn popup(cwd: String, models: Models, palette: Palette, measure: bool) -> Result
         let _ = sender.send(result);
     });
     loop {
-        let mut redraw = false;
+        let mut redraw = app.poll_suggestion();
         if let Ok(result) = receiver.try_recv() {
             match result {
-                Ok(workspaces) => app.workspaces = workspaces,
+                Ok(workspaces) => {
+                    app.workspaces = workspaces;
+                    app.workspaces_loaded = true;
+                }
                 Err(e) => app.message = format!("Workspace list unavailable: {e}"),
             }
             redraw = true;
@@ -141,6 +147,15 @@ fn popup(cwd: String, models: Models, palette: Palette, measure: bool) -> Result
                         Ok(()) => return Ok(()),
                         Err(error) => app.message = format!("Could not launch: {error}"),
                     }
+                }
+                Action::Suggest => {
+                    let service = Arc::clone(&service);
+                    app.begin_suggestion(move |prompt, workspaces| {
+                        service
+                            .lock()
+                            .map_err(|_| "Jev: 判定を開始できません")?
+                            .suggest(&prompt, &workspaces, &mut CliHost::default())
+                    });
                 }
                 Action::Continue => {}
             }
@@ -173,7 +188,7 @@ fn run() -> Result<()> {
             "--worker" => worker = true,
             "--help" | "-h" => {
                 println!(
-                    "Quick Launch\n\nherdr-quick-launch --cwd <absolute-directory> [--models <models.toml>] [--background <color>]\n\n--measure-startup  Draw the real first frame, emit a measurement marker, and exit.\nEnter: launch / select; Ctrl+J: newline; Tab / Shift+Tab: focus; Esc: cancel."
+                    "Quick Launch\n\nherdr-quick-launch --cwd <absolute-directory> [--models <models.toml>] [--background <color>]\n\n--measure-startup  Draw the real first frame, emit a measurement marker, and exit.\nEnter: launch / select; Ctrl+G: suggest destination; Ctrl+J: newline; Tab / Shift+Tab: focus; Esc: cancel."
                 );
                 return Ok(());
             }

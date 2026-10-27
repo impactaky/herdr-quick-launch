@@ -30,7 +30,8 @@ command = "<binary の絶対 path> --cwd <起点ディレクトリ>"
 |---|---|
 | Prompt で Enter / Launch をクリック | popup を閉じ、裏で agent を起動して prompt を送信 |
 | Ctrl+J | prompt 内で改行 |
-| Tab / Shift+Tab | Prompt → Agent → Model → Effort → 入れ先 → Launch → Cancel を移動 |
+| Ctrl+G / 入れ先の右の `[Suggest]` | Jev で入れ先を提案 |
+| Tab / Shift+Tab | Prompt → Agent → Model → Effort → 入れ先 → Launch → Cancel → Suggest を移動 |
 | pull down で Enter / Space / ↓ / クリック | 一覧を開く。起動はしない |
 | 一覧で ↑ / ↓ / Home / End、Enter | 項目を移動して選択 |
 | 一覧の項目をクリック / ホイール | 選択 / 移動 |
@@ -59,6 +60,28 @@ codex = ["gpt-6.1-sol", "gpt-6-sol"]
 
 起動時の選択を `$XDG_STATE_HOME/herdr-quick-launch/preferences.json`（未設定なら `~/.local/state/herdr-quick-launch/preferences.json`）へ保存します。初回は claude / 最初の model / medium。入れ先は毎回「新規 workspace」です。prompt 自体は保存しません。
 
+## 入れ先の提案
+
+prompt を書き、入れ先の右の `[Suggest]` をクリックするか Ctrl+G を押します。判定中は入力を続けられ、重ねて押しても二重に送信しません。確からしさが既定の 70% 以上なら入れ先を選び `auto NN%` を表示します。`new` は「新規 workspace」です。未満なら入れ先を変えず「提案なし（最大 NN% 候補）」を表示します。結果を見て Enter で起動するか、入れ先を手で選び直せます。agent・model・effort は変更しません。
+
+判定中に Prompt または Launch で Enter を押すと、その時の入れ先で起動し、後から届く結果を捨てます。key の取得失敗、HTTP エラー、時間切れは一行で表示し、そのまま起動できます。workspace 一覧の読み込みが終わるまでは提案できません。
+
+**外部送信:** 提案を押した時だけ、prompt の全文と、既存 workspace の label・repo 名・各 workspace 内の agent の公開タイトル（`tokens.public_title`、最大3件）を [Command Code Provider API](https://commandcode.ai/docs/provider) の Jev に送ります。非公開の terminal title や repo の絶対パスは送りません。Jev は ZDR に対応しないため、内容が保持され得ます。`x-cmd-zdr` は付けません。提案を押すまでは key command も HTTP も実行しません。
+
+同じ `models.toml` に以下を追加して設定できます（すべて省略可）。key command は shell を介さず配列の command と引数として実行します。
+
+```toml
+[suggest]
+key_command = ["herdr-quick-launch-key"]
+endpoint = "https://api.commandcode.ai/provider/v1/systemone"
+model = "typesafe/jev"
+threshold = 0.7
+```
+
+既定の key command は glolias の alias `herdr-quick-launch-key` を PATH から探します。popup の PATH に shim がない場合は、`glolias path` で調べた shim の絶対パスを `key_command` に指定してください。見つからない場合は一行のエラーを表示します。key command の stdout は key 一行だけにしてください。最初の提案時に一度だけ取得し、失敗結果も含め process 内に保持します。設定や環境を直したら popup を開き直します。key は preferences・ログ・画面・エラー文に保存しません。
+
+提案には PATH 上の `curl` が必要です。提案時だけ起動し、key と JSON は標準入力経由で渡します。key command と HTTP はそれぞれ最大5秒です。通常の起動と最初の描画は key 取得や HTTP を待ちません。endpoint と model は fake server を使うテストでも差し替えられます。
+
 ## 背景色
 
 Herdr の `HERDR_CONFIG_PATH`、または `$XDG_CONFIG_HOME/herdr/config.toml`（未設定なら `~/.config/herdr/config.toml`）から `[theme].name` と `[theme.custom]` の `panel_bg`、`text`、`accent`、`surface0` を読みます。18 種の組み込み theme と別名に対応します。popup の配色を保つため、`NO_COLOR` が設定されていても色を描画します。一覧は独立した枠と背景色で重なった欄と区別します。
@@ -85,6 +108,8 @@ python3 scripts/check-background.py /tmp/quick-launch-popup.ansi
 計測は `--measure-startup` で通常と同じ初期化・描画を行い、実際の PTY へ最初の frame を flush した印を外から観測します。プロセス起動を含む10回の中央値が100 msを超えると非0で終了します。`--help` の速度や TestBackend の速度ではありません。Herdr の shortcut 配送と ssh の通信時間はこの計測に含みません。
 
 実機の撮影手順は [docs/capture.md](docs/capture.md)。背景判定は外枠と内部の全セルを比較し、色が違うと非0で終了します。通常は一覧を閉じ、Prompt に focus を置いた状態を撮ります。意図して色を変えた部品を含むときだけ、`--exclude x,y,width,height`（画面全体の0始まりセル座標）を明示できます。
+
+`cargo test --test suggest` は local HTTP server と fake key command で request・提案・失敗・入力を検査します。
 
 `cargo test` は fake Host によるコマンド列、TestBackend による描画・入力、fake CLI と実際の PTY による worker の切り離しを検査します。実 agent の起動は行いません。
 
