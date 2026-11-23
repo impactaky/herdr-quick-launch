@@ -161,16 +161,11 @@ impl Host for CliHost {
 fn words(args: &[&str]) -> Vec<String> {
     args.iter().map(|s| (*s).into()).collect()
 }
-pub fn label(prompt: &str) -> String {
-    prompt
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(24)
-        .collect()
+pub fn label(_prompt: &str) -> String {
+    "Quick Launch".into()
 }
 
+// Errors from this function become notification text. Herdr responses can echo argv.
 fn run(request: &Request, host: &mut impl Host) -> Result<()> {
     request.validate()?;
     let mut create = match &request.workspace {
@@ -186,13 +181,18 @@ fn run(request: &Request, host: &mut impl Host) -> Result<()> {
         "CODEX_THREAD_ID=",
         "--no-focus",
     ]));
-    let result = host.call(&create)?;
+    let result = host.call(&create).map_err(|_| match request.workspace {
+        Some(_) => "Could not create tab",
+        None => "Could not create workspace",
+    })?;
     let pane = result["root_pane"]["pane_id"]
         .as_str()
         .ok_or("Missing created pane ID")?;
     let mut ready = false;
     for _ in 0..50 {
-        let response = host.call(&words(&["pane", "process-info", "--pane", pane]))?;
+        let response = host
+            .call(&words(&["pane", "process-info", "--pane", pane]))
+            .map_err(|_| "Could not check shell readiness")?;
         let info = &response["process_info"];
         if let (Some(pid), Some(processes)) = (
             info["shell_pid"].as_u64(),
@@ -229,7 +229,7 @@ fn run(request: &Request, host: &mut impl Host) -> Result<()> {
         "--",
     ]);
     start.extend(request.selection.args()?);
-    host.call(&start)?;
+    host.call(&start).map_err(|_| "Could not start agent")?;
     host.call(&words(&[
         "agent",
         "wait",
@@ -240,25 +240,26 @@ fn run(request: &Request, host: &mut impl Host) -> Result<()> {
         "done",
         "--timeout",
         "60000",
-    ]))?;
+    ]))
+    .map_err(|_| "Could not wait for agent readiness")?;
     // Never retry: a failed response can follow successful delivery.
-    host.call(&words(&["agent", "prompt", pane, &request.prompt]))?;
+    host.call(&words(&["agent", "prompt", pane, &request.prompt]))
+        .map_err(|_| "Could not send prompt")?;
     Ok(())
 }
 
 pub fn launch(request: &Request, host: &mut impl Host) -> Result<()> {
     if let Err(error) = run(request, host) {
-        let body = format!("{error}\n\nPrompt:\n{}", request.prompt);
         let notification = host.call(&words(&[
             "notification",
             "show",
             "Quick Launch failed",
             "--body",
-            &body,
+            &error,
         ]));
         return Err(match notification {
             Ok(_) => error,
-            Err(e) => format!("{error}; notification failed: {e}"),
+            Err(_) => format!("{error}; notification failed"),
         });
     }
     Ok(())

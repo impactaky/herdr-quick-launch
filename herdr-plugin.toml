@@ -1,0 +1,15 @@
+id = "herdr-quick-launch"
+name = "Quick Launch"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+platforms = ["linux"]
+description = "Open a popup to launch an agent from a prompt."
+
+[[build]]
+command = ["cargo", "install", "--path", ".", "--root", ".", "--locked", "--force", "--no-track"]
+
+[[panes]]
+id = "popup"
+title = "Quick Launch"
+placement = "overlay"
+command = ["sh", "-c", 'exec "$HERDR_PLUGIN_ROOT/bin/herdr-quick-launch" --cwd "$PWD"']

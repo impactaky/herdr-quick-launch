@@ -6,7 +6,7 @@ Herdr の Quick Launch を、誰が何のために使えるかの一覧です。
 
 | 利用者 | 説明 |
 |---|---|
-| 開発者 | Herdr を端末から使い、複数の agent を並行して回す人。思いついた作業を、設定した起点ディレクトリから agent に渡す |
+| 開発者 | Herdr を端末から使い、複数の agent を並行して回す人。思いついた作業を、呼び出し元または設定した起点ディレクトリから agent に渡す |
 
 ## ユースケース
 
@@ -34,7 +34,7 @@ workspace、tab、pane、agent、popup は Herdr の語彙に従います。Quic
 
 ## 合意した前提
 
-- cwd は常に設定した起点ディレクトリ。開くたびに場所を選ばせない。
+- cwd は呼び出し元のディレクトリ。固定の起点も設定できる。開くたびに場所を選ばせない。
 - 入力するのは prompt だけ。agent・model・effort・入れ先は pull down で選ぶ。
 - 入れ先の既定は「新規 workspace」。既存を選ぶとその中の新しい tab に起動する。
 - 起動後も focus は元の pane に留まる。
@@ -56,7 +56,7 @@ workspace、tab、pane、agent、popup は Herdr の語彙に従います。Quic
 
 - `--cwd` で起点を渡す。設定と build、操作方法は [README](../../README.md) を参照。
 - workspace / tab 作成 → shell の準備待ち → agent 起動 → 入力待ち → prompt 送信。popup を閉じても worker は続く。
-- 前回の agent・model・effort を保存し、label は prompt の先頭から付ける。
+- 前回の agent・model・effort を保存する。新規 workspace と新しい tab の label は `Quick Launch`。起動失敗の通知は失敗した段階や定型の理由だけを表示する。
 - Claude: `--model <model> --effort <low|medium|high|max>`。
 - Codex: `--no-daemon --model <model> -c model_reasoning_effort="<none|minimal|low|medium|high|xhigh>"`。
 - ratatui、crossterm、unicode-width は Herdr 0.9.5 と同じ版を使う。

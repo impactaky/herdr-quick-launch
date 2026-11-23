@@ -12,7 +12,7 @@ impl Host for Fake {
     fn call(&mut self, args: &[String]) -> Result<Value> {
         self.calls.push(args.to_vec());
         if self.fail == Some(args[..2].join(" ").as_str()) {
-            return Err("not ready".into());
+            return Err(format!("Herdr rejected {args:?}"));
         }
         Ok(match args[0].as_str() {
             "workspace" | "tab" => json!({"root_pane":{"pane_id":"w9:p2"}}),
@@ -63,7 +63,7 @@ fn basic_scenario_preserves_cwd_prompt_and_focus_and_waits_for_shell() {
             "--cwd",
             &r.cwd,
             "--label",
-            &r.prompt,
+            "Quick Launch",
             "--env",
             "CODEX_THREAD_ID=",
             "--no-focus"
@@ -130,7 +130,7 @@ fn existing_workspace_gets_a_new_tab_at_fixed_cwd() {
             "--cwd",
             &r.cwd,
             "--label",
-            &r.prompt,
+            "Quick Launch",
             "--env",
             "CODEX_THREAD_ID=",
             "--no-focus"
@@ -177,12 +177,13 @@ fn invalid_effort_is_rejected_before_creation() {
     }
 }
 #[test]
-fn failure_notifies_once_with_full_prompt_and_never_retries_delivery() {
-    for failure in [
-        "workspace create",
-        "agent start",
-        "agent wait",
-        "agent prompt",
+fn failure_notifies_once_with_safe_stage_and_never_retries_delivery() {
+    for (failure, message) in [
+        ("workspace create", "Could not create workspace"),
+        ("pane process-info", "Could not check shell readiness"),
+        ("agent start", "Could not start agent"),
+        ("agent wait", "Could not wait for agent readiness"),
+        ("agent prompt", "Could not send prompt"),
     ] {
         let mut r = request();
         r.prompt = "README の誤字を探して\n全文は $HOME `literal` \"quoted\"\n終わり".into();
@@ -197,7 +198,16 @@ fn failure_notifies_once_with_full_prompt_and_never_retries_delivery() {
             .filter(|c| c[0] == "notification")
             .collect();
         assert_eq!(notes.len(), 1);
-        assert!(notes[0][4].ends_with(&r.prompt));
+        assert_eq!(
+            notes[0],
+            &strings(&[
+                "notification",
+                "show",
+                "Quick Launch failed",
+                "--body",
+                message
+            ])
+        );
         let prompts = host
             .calls
             .iter()
@@ -218,12 +228,4 @@ fn shell_timeout_does_not_start_agent() {
         host.calls.iter().filter(|c| c[0] == "notification").count(),
         1
     );
-}
-#[test]
-fn label_collapses_newlines_and_counts_unicode_characters() {
-    assert_eq!(
-        launch::label("  README\n の誤字を探して  "),
-        "README の誤字を探して"
-    );
-    assert_eq!(launch::label(&"日本語".repeat(20)).chars().count(), 24);
 }

@@ -1,14 +1,49 @@
 # Quick Launch
 
-Herdr の popup に prompt を書いて Enter を押すと、設定した起点ディレクトリで agent が作業を始めます。新規 workspace、または選んだ既存 workspace の新しい tab を作り、元の pane に focus を残します。
+Herdr の popup に prompt を書いて Enter を押すと、開いた場所を起点に agent が作業を始めます。新規 workspace、または選んだ既存 workspace の新しい tab を作り、元の pane に focus を残します。
 
-## Build と設定
+## Herdr plugin として使う
 
-Linux、Rust toolchain（edition 2024 対応）、Herdr 0.9.5、および起動する `claude` / `codex` CLI が必要です。テストと計測には Python 3、実機撮影には tmux を使います。
+Linux、edition 2024 対応の Rust toolchain、Herdr 0.9.5 以上、および起動する `claude` / `codex` CLI が必要です。
+
+GitHub から入れる場合は `OWNER/REPO` を公開先に置き換えます。インストール時に、同梱の manifest に従い `Cargo.lock` の依存バージョンで release binary をビルドします。
 
 ```bash
-cargo build --release
-cargo test
+herdr plugin install OWNER/REPO
+```
+
+ローカルの checkout から使う場合は、リポジトリのルートでビルドしてから link します。GitHub install と同じく binary は checkout の `bin/` に入り、`CARGO_TARGET_DIR` はビルド中間成果物の場所に使えます。
+
+```bash
+cargo install --path . --root . --locked --force --no-track
+herdr plugin link "$PWD" --enabled
+herdr plugin list
+```
+
+起点にしたいディレクトリから overlay を開きます。Herdr は `--cwd` を省略すると plugin のディレクトリで開くため、呼び出し元の `"$PWD"` を明示します。
+
+```bash
+herdr plugin pane open --plugin herdr-quick-launch --entrypoint popup --cwd "$PWD"
+```
+
+prefix → Space で開くには、Herdr の `config.toml` に次の binding を追加し、設定を reload します。同じキーの binding があれば置き換えます。
+
+```toml
+[[keys.command]]
+key = "prefix+space"
+type = "shell"
+command = 'herdr plugin pane open --plugin herdr-quick-launch --entrypoint popup --cwd "$PWD"'
+```
+
+起点を固定する場合は、上の command の `"$PWD"` を `"/path/to/my project"` のような絶対パスに置き換えます。既存 workspace を入れ先に選んだ場合も、この起点から起動します。
+
+## Standalone で使う
+
+従来どおり、plugin を link せずに直接 binary を呼ぶ設定も使えます。
+
+```bash
+cargo build --release --locked
+cargo test --locked
 ```
 
 Herdr の `config.toml` に追加します。binary と起点ディレクトリは実際の絶対パスに置き換えてください。空白を含むパスは command 内でも shell の引用符で囲みます。
@@ -19,7 +54,7 @@ key = "prefix+space"
 type = "popup"
 width = "70%"
 height = "50%"
-command = "<binary の絶対 path> --cwd <起点ディレクトリ>"
+command = '"/path/to/herdr-quick-launch" --cwd "/path/to/my project"'
 ```
 
 設定を reload すると、prefix → Space で開けます。既存 workspace を選んだ場合も、cwd は `--cwd` の値です。worktree 作成や会話の resume は扱いません。
@@ -92,11 +127,13 @@ Herdr の `HERDR_CONFIG_PATH`、または `$XDG_CONFIG_HOME/herdr/config.toml`�
 
 ## 起動処理と失敗時
 
-同じ binary の worker を別の POSIX session に切り離します。`workspace create` / `tab create` に `--no-focus` と `--env CODEX_THREAD_ID=` を渡し、作成された pane の shell を待ち、`agent start` → `agent wait --until idle --until done` → `agent prompt` の順に実行します。label は空白・改行をまとめた prompt の先頭24文字です。prompt と引数は shell を通さず渡します。
+同じ binary の worker を別の POSIX session に切り離します。`workspace create` / `tab create` に `--no-focus` と `--env CODEX_THREAD_ID=` を渡し、作成された pane の shell を待ち、`agent start` → `agent wait --until idle --until done` → `agent prompt` の順に実行します。新規 workspace と新しい tab の label はどちらも `Quick Launch` です。prompt と引数は shell を通さず渡します。
 
-shell の準備は最大約10秒、agent の起動・入力待ちはそれぞれ60秒待ちます。失敗時は作成済み workspace / tab を残し、`Quick Launch failed` の通知を1件出します。本文には prompt 全文を含めます。prompt の送信は再試行しません。worker を開始できない場合は popup 内にエラーを表示します。`HERDR_BIN_PATH` で Herdr CLI を差し替えられます。
+shell の準備は最大約10秒、agent の起動・入力待ちはそれぞれ60秒待ちます。失敗時は作成済み workspace / tab を残し、`Quick Launch failed` の通知を1件出します。本文には失敗した段階や定型の理由だけを表示します。prompt の送信は再試行しません。worker を開始できない場合は popup 内にエラーを表示します。`HERDR_BIN_PATH` で Herdr CLI を差し替えられます。
 
 ## 検証
+
+テストと計測には Python 3、実機撮影には tmux を使います。
 
 ```bash
 cargo test

@@ -1,5 +1,5 @@
 #[test]
-fn popup_pty_and_detached_worker_with_fake_cli() {
+fn popup_pty_and_detached_worker_with_fake_cli_including_prompt_failure() {
     let output = std::process::Command::new("python3")
         .arg("tests/pty-smoke.py")
         .arg(env!("CARGO_BIN_EXE_herdr-quick-launch"))

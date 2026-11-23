@@ -24,6 +24,9 @@ elif args[1]=='create':
     result={'root_pane':{'pane_id':'w2:p1'}}
 elif args[:2]==['pane','process-info']:
     result={'process_info':{'shell_pid':42,'foreground_processes':[{'pid':42}]}}
+elif args[:2]==['agent','prompt'] and os.environ['FAKE_FAIL_PROMPT']=='1':
+    print(f'Herdr rejected argv: {args!r}', file=sys.stderr)
+    sys.exit(1)
 else:
     if args[:2]==['agent','wait']:
         time.sleep(.3)
@@ -42,7 +45,7 @@ def wait_until(predicate, timeout=5):
     raise AssertionError('Timed out')
 
 
-def case(binary, directory, input_bytes, launched, restore=False):
+def case(binary, directory, input_bytes, launched, restore=False, failed=False):
     log=directory/'calls.jsonl'
     log.write_text('')
     fake=directory/'herdr'
@@ -52,7 +55,7 @@ def case(binary, directory, input_bytes, launched, restore=False):
     config.write_text("[theme]\nname='one-dark'\n")
     env=dict(os.environ,HERDR_BIN_PATH=str(fake),HERDR_CONFIG_PATH=str(config),
              XDG_CONFIG_HOME=str(directory),XDG_STATE_HOME=str(directory/'state'),
-             FAKE_LOG=str(log),CODEX_THREAD_ID='stale-test-thread',TERM='xterm-256color',NO_COLOR='1')
+             FAKE_LOG=str(log),FAKE_FAIL_PROMPT=str(int(failed)),CODEX_THREAD_ID='stale-test-thread',TERM='xterm-256color',NO_COLOR='1')
     saved_path=directory/'state/herdr-quick-launch/preferences.json'
     saved={'kind':'codex','model':'gpt-6.1-sol','effort':'xhigh'}
     if restore:
@@ -86,10 +89,18 @@ def case(binary, directory, input_bytes, launched, restore=False):
     def calls():
         return [json.loads(line) for line in log.read_text().splitlines()]
     if launched:
-        wait_until(lambda:any(c['args'][:2]==['agent','prompt'] for c in calls()))
+        final=['notification','show'] if failed else ['agent','prompt']
+        wait_until(lambda:any(c['args'][:2]==final for c in calls()))
         mutations=[c for c in calls() if c['args'][:2]!=['workspace','list']]
-        assert [c['args'][:2] for c in mutations]==[['workspace','create'],['pane','process-info'],['agent','start'],['agent','wait'],['agent','prompt']],mutations
-        assert mutations[-1]['args'][-1]=='README の誤字を探して\n日本語 ABC $HOME `literal`'
+        expected=[['workspace','create'],['pane','process-info'],['agent','start'],['agent','wait'],['agent','prompt']]
+        if failed:
+            expected.append(['notification','show'])
+        assert [c['args'][:2] for c in mutations]==expected,mutations
+        create=mutations[0]['args']
+        assert create[create.index('--label')+1]=='Quick Launch',create
+        assert mutations[4]['args'][-1]=='README の誤字を探して\n日本語 ABC $HOME `literal`'
+        if failed:
+            assert mutations[5]['args']==['notification','show','Quick Launch failed','--body','Could not send prompt']
         assert all(c['sid']!=popup_sid for c in mutations),mutations
         saved=json.loads((directory/'state/herdr-quick-launch/preferences.json').read_text())
         assert saved=={'kind':'claude','model':'opus','effort':'medium'},saved
@@ -103,13 +114,15 @@ def case(binary, directory, input_bytes, launched, restore=False):
 
 with tempfile.TemporaryDirectory(prefix='ql-test-') as temporary:
     root=Path(temporary)
-    for name,keys,launched,restore in [
-        ('launch',b'\x1b[200~'+ 'README の誤字を探して\n日本語 ABC $HOME `literal`'.encode()+b'\x1b[201~\r',True,False),
-        ('cancel',b'\x1b',False,False),
-        ('blank',b'  \r\x1b',False,False),
-        ('restore',b'\x1b',False,True),
+    launch_keys=b'\x1b[200~'+ 'README の誤字を探して\n日本語 ABC $HOME `literal`'.encode()+b'\x1b[201~\r'
+    for name,keys,launched,restore,failed in [
+        ('launch',launch_keys,True,False,False),
+        ('prompt-failure',launch_keys,True,False,True),
+        ('cancel',b'\x1b',False,False,False),
+        ('blank',b'  \r\x1b',False,False,False),
+        ('restore',b'\x1b',False,True,False),
     ]:
         directory=root/name
         directory.mkdir()
-        case(sys.argv[1],directory,keys,launched,restore)
-print('PTY launch, detached worker, literal prompt, environment isolation, preferences, cancel and blank: PASS')
+        case(sys.argv[1],directory,keys,launched,restore,failed)
+print('PTY launch, detached worker, literal prompt, sanitized notification, environment isolation, preferences, cancel and blank: PASS')
