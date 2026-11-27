@@ -6,10 +6,10 @@ Herdr の popup に prompt を書いて Enter を押すと、開いた場所を�
 
 Linux、Rust 1.88.0 以上の toolchain、Herdr 0.9.5 以上、および起動する `claude` / `codex` CLI が必要です。
 
-GitHub から入れる場合は `OWNER/REPO` を公開先に置き換えます。インストール時に、同梱の manifest に従い `Cargo.lock` の依存バージョンで release binary をビルドします。
+公開リポジトリは [impactaky/herdr-quick-launch](https://github.com/impactaky/herdr-quick-launch) です。タグを指定してインストールすると、そのタグに同梱された manifest に従い、`Cargo.lock` の依存バージョンで release binary をビルドします。
 
 ```bash
-herdr plugin install OWNER/REPO
+herdr plugin install impactaky/herdr-quick-launch --ref v0.1.0
 ```
 
 ローカルの checkout から使う場合は、リポジトリのルートでビルドしてから link します。GitHub install と同じく binary は checkout の `bin/` に入り、`CARGO_TARGET_DIR` はビルド中間成果物の場所に使えます。
@@ -47,7 +47,15 @@ herdr plugin pane open --plugin herdr-quick-launch --entrypoint popup --cwd "/pa
 
 ## Standalone で使う
 
-従来どおり、plugin を link せずに直接 binary を呼ぶ設定も使えます。
+Linux x86_64 では [GitHub Releases](https://github.com/impactaky/herdr-quick-launch/releases) から `herdr-quick-launch-linux-x86_64.tar.gz` と `herdr-quick-launch-linux-x86_64.tar.gz.sha256` を同じディレクトリにダウンロードし、照合して展開できます。Rust toolchain は不要です。
+
+```bash
+sha256sum -c herdr-quick-launch-linux-x86_64.tar.gz.sha256 &&
+  tar -xzf herdr-quick-launch-linux-x86_64.tar.gz &&
+  ./herdr-quick-launch --cwd "$PWD"
+```
+
+ソースからビルドする場合、binary は `target/release/herdr-quick-launch` に生成されます。
 
 ```bash
 cargo build --release --locked
@@ -148,10 +156,23 @@ shell の準備は最大約10秒、agent の起動・入力待ちはそれぞれ
 
 ## メンテナー向け
 
-公開するときは公開 GitHub リポジトリの既定ブランチにルートの `herdr-plugin.toml` を置き、Marketplace 用に GitHub topic `herdr-plugin` を付けます。リリースタグを作ったら、公開先とタグを指定し、新しい Herdr 環境でインストール、action の実行、Esc での取消まで確認します。[Herdr の Marketplace 掲載条件](https://herdr.dev/tui/docs/plugins/#marketplace)
+Marketplace 掲載用に、公開リポジトリの既定ブランチにルートの `herdr-plugin.toml` を置き、GitHub topic `herdr-plugin` を付けます。[Herdr の Marketplace 掲載条件](https://herdr.dev/tui/docs/plugins/#marketplace)
+
+1. `Cargo.toml` と `herdr-plugin.toml` の version を同じ値にし、`Cargo.lock` のプロジェクトの version も更新します。PR を作成し、CI が通った変更を `main` にマージします。
+2. 公開する `main` のコミットに、その version と一致する安定版タグ（例 `v0.1.0`）を付け、公開リポジトリへ push します。
+
+   ```bash
+   git switch main
+   git pull --ff-only
+   git tag -a v0.1.0 -m 'Release v0.1.0'
+   git push origin refs/tags/v0.1.0
+   ```
+
+3. Actions の `CI and release` が成功し、GitHub Release に自動生成のリリースノート、Linux x86_64 の tarball、SHA256 ファイルが揃っていることを確認します。公開前に失敗した場合は同じ run を再実行できます。
+4. 新しい Herdr 環境で対象タグからインストールし、action の実行と Esc での取消を確認します。
 
 ```bash
-herdr plugin install OWNER/REPO --ref v0.1.0
+herdr plugin install impactaky/herdr-quick-launch --ref v0.1.0
 ```
 
 ## 検証
