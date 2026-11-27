@@ -213,11 +213,6 @@ fn popup(cwd: String, models: Models, palette: Palette, measure: bool, plugin: b
         };
         if !lifetime.cancelled() {
             result?;
-            let _ = host.call(&[
-                "notification".into(),
-                "show".into(),
-                "Quick Launch complete".into(),
-            ]);
         }
     }
     Ok(())

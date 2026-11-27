@@ -10,7 +10,7 @@
 2. システムが今の画面の上に popup を開く。prompt 欄に cursor があり、agent・model・effort は前回の選択、入れ先は「新規 workspace」が選ばれている。
 3. 開発者が prompt を書いて Enter を押す。
 4. plugin は「Launching…」を表示する。standalone は popup をすぐに閉じる。システムは起点ディレクトリを cwd とする新しい workspace を、`Quick Launch` の label で作る。
-5. システムがその workspace で、選んだ agent を選んだ model・effort で起動し、入力を待つ状態になったら prompt を送る。plugin は成功を通知して popup を閉じる。
+5. システムがその workspace で、選んだ agent を選んだ model・effort で起動し、入力を待つ状態になったら prompt を送る。plugin は送信が完了したら popup を閉じる。
 6. 開発者は元の pane に居たまま、sidebar で新しい agent が働き始めたのを見る。
 
 ## extension

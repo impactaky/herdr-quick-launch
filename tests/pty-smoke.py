@@ -135,20 +135,19 @@ def case(binary, directory, input_bytes, launched, restore=False, failed=False,
         assert not any(c['args'][:2]==['agent','prompt'] for c in calls())
         release.touch()  # The detached worker can continue after the popup and PTY exit.
     if launched:
-        final=['notification','show'] if failed or plugin else ['agent','prompt']
+        final=['notification','show'] if failed else ['agent','prompt']
         wait_until(lambda:any(c['args'][:2]==final for c in calls()))
         mutations=[c for c in calls() if c['args'][:2]!=['workspace','list']]
         expected=[['workspace','create'],['pane','process-info'],['agent','start'],['agent','wait'],['agent','prompt']]
-        if failed or plugin:
+        if failed:
             expected.append(['notification','show'])
+        # On success the exact sequence ends at prompt delivery, with no notification.
         assert [c['args'][:2] for c in mutations]==expected,mutations
         create=mutations[0]['args']
         assert create[create.index('--label')+1]=='Quick Launch',create
         assert mutations[4]['args'][-1]=='README の誤字を探して\n日本語 ABC $HOME `literal`'
         if failed:
             assert mutations[5]['args']==['notification','show','Quick Launch failed','--body','Could not send prompt']
-        if plugin and not failed:
-            assert mutations[5]['args']==['notification','show','Quick Launch complete']
         assert all((c['sid']==popup_sid)==plugin for c in mutations),mutations
         written_path=plugin_path if plugin else saved_path
         expected_selection=saved if restore else {'kind':'claude','model':'opus','effort':'medium'}

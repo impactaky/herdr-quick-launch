@@ -144,7 +144,7 @@ Herdr の `HERDR_CONFIG_PATH`、または `$XDG_CONFIG_HOME/herdr/config.toml`�
 
 plugin は `Launching…` の表示中に追加入力を受け付けず、pane 内で起動を完了します。standalone では同じ binary の worker を別の POSIX session に切り離します。どちらも `workspace create` / `tab create` に `--no-focus` と `--env CODEX_THREAD_ID=` を渡し、作成された pane の shell を待ち、`agent start` → `agent wait --until idle --until done` → `agent prompt` の順に実行します。新規 workspace と新しい tab の label はどちらも `Quick Launch` です。prompt と引数は shell を通さず渡します。
 
-shell の準備は最大約10秒、agent の起動・入力待ちはそれぞれ60秒待ちます。失敗時は作成済み workspace / tab を残し、`Quick Launch failed` の通知を1件出します。本文には失敗した段階や定型の理由だけを表示します。prompt の送信は再試行しません。plugin は送信に成功すると `Quick Launch complete` を通知し、成功時も失敗時も pane を閉じます。pane を外から閉じると、残りの起動処理と補助コマンドを停止します。Herdr がすでに作成した workspace や起動した agent は残ります。standalone で worker を開始できない場合は popup 内にエラーを表示します。`HERDR_BIN_PATH` で Herdr CLI を差し替えられます。
+shell の準備は最大約10秒、agent の起動・入力待ちはそれぞれ60秒待ちます。失敗時は作成済み workspace / tab を残し、`Quick Launch failed` の通知を1件出します。本文には失敗した段階や定型の理由だけを表示します。prompt の送信は再試行しません。plugin は送信が完了するか、失敗通知を出したあとに pane を閉じます。pane を外から閉じると、残りの起動処理と補助コマンドを停止します。Herdr がすでに作成した workspace や起動した agent は残ります。standalone で worker を開始できない場合は popup 内にエラーを表示します。`HERDR_BIN_PATH` で Herdr CLI を差し替えられます。
 
 ## メンテナー向け
 
