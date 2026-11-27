@@ -9,8 +9,8 @@
 1. 開発者が Quick Launch の shortcut を押す。
 2. システムが今の画面の上に popup を開く。prompt 欄に cursor があり、agent・model・effort は前回の選択、入れ先は「新規 workspace」が選ばれている。
 3. 開発者が prompt を書いて Enter を押す。
-4. システムが popup を閉じ、起点ディレクトリを cwd とする新しい workspace を、`Quick Launch` の label で作る。
-5. システムがその workspace で、選んだ agent を選んだ model・effort で起動し、入力を待つ状態になったら prompt を送る。
+4. plugin は「Launching…」を表示する。standalone は popup をすぐに閉じる。システムは起点ディレクトリを cwd とする新しい workspace を、`Quick Launch` の label で作る。
+5. システムがその workspace で、選んだ agent を選んだ model・effort で起動し、入力を待つ状態になったら prompt を送る。plugin は成功を通知して popup を閉じる。
 6. 開発者は元の pane に居たまま、sidebar で新しい agent が働き始めたのを見る。
 
 ## extension
@@ -73,7 +73,7 @@ Quick Launch
 
 - 事前条件: Herdr の中に居る。起点ディレクトリが存在する。選んだ agent の CLI が入っている。
 - 事後条件: 新しい workspace か tab が 1 つ増え、その中の agent が prompt を受け取って working になっている。focus は元の pane のまま。
-- 未確認の前提: popup の中の TUI で、ssh 越しの日本語 IME 入力が崩れずに扱えること。全角の崩れが文字幅の数え方の違いで起きていること（Herdr と同じ `unicode-width` で直るか）。Enter と改行の key を区別できること（仮に Ctrl+J を改行にする）。popup を閉じた後も、新しい session に切り離した裏の処理は続く（`cargo test --test runtime` で検査）。
+- 未確認の前提: popup の中の TUI で、ssh 越しの日本語 IME 入力が崩れずに扱えること。全角の崩れが文字幅の数え方の違いで起きていること（Herdr と同じ `unicode-width` で直るか）。Enter と改行の key を区別できること（仮に Ctrl+J を改行にする）。
 - 合意: 合意した前提は [一覧](README.md#合意した前提) を参照（2026-10-25）。前回の選択を既定値にし、起動の失敗は通知で知らせる。
 
 ## test case

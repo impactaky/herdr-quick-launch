@@ -1,6 +1,7 @@
 //! Explicit, lazy destination suggestions. Secrets never enter UI/launch state.
 use crate::{
     launch::{Host, Result},
+    pane::{Lifetime, kill_group},
     ui::Workspace,
 };
 use serde::Deserialize;
@@ -125,22 +126,32 @@ pub fn decision(response: &[u8], request: &Value) -> Result<Decision> {
 
 // Drain stdout concurrently, bound the whole process, and kill descendants too
 // (key commands may wrap op). Never propagate stderr, arguments, or response text.
-fn run(command: &mut Command, input: Vec<u8>, timeout: Duration, name: &str) -> Result<Vec<u8>> {
+fn run(
+    command: &mut Command,
+    input: Vec<u8>,
+    timeout: Duration,
+    name: &str,
+    lifetime: Option<&Lifetime>,
+) -> Result<Vec<u8>> {
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() == -1 {
-                return Err(std::io::Error::last_os_error());
+    let mut child = match lifetime {
+        Some(lifetime) => lifetime.spawn(command),
+        None => {
+            unsafe {
+                command.pre_exec(|| {
+                    if libc::setsid() == -1 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
             }
-            Ok(())
-        });
+            command.spawn()
+        }
     }
-    let mut child = command
-        .spawn()
-        .map_err(|_| format!("{name}: 実行できません"))?;
+    .map_err(|_| format!("{name}: 実行できません"))?;
     let mut stdin = child.stdin.take().unwrap();
     let writer = thread::spawn(move || {
         let _ = stdin.write_all(&input);
@@ -153,6 +164,9 @@ fn run(command: &mut Command, input: Vec<u8>, timeout: Duration, name: &str) -> 
     });
     let start = Instant::now();
     let status = loop {
+        if lifetime.is_some_and(Lifetime::cancelled) {
+            break Err(format!("{name}: 中断しました"));
+        }
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
             Ok(None) if start.elapsed() < timeout => thread::sleep(Duration::from_millis(10)),
@@ -160,9 +174,7 @@ fn run(command: &mut Command, input: Vec<u8>, timeout: Duration, name: &str) -> 
         }
     };
     // Also close inherited pipes in any descendants after the command exits.
-    unsafe {
-        libc::kill(-(child.id() as i32), libc::SIGKILL);
-    }
+    kill_group(&child);
     let _ = child.wait();
     let _ = writer.join();
     let bytes = reader.join().unwrap_or_default();
@@ -180,6 +192,7 @@ pub struct Service {
     pub config: Config,
     key: Option<Result<String>>,
     pub timeout: Duration,
+    pub lifetime: Option<Lifetime>,
 }
 impl Service {
     pub fn new(config: Config) -> Self {
@@ -187,6 +200,7 @@ impl Service {
             config,
             key: None,
             timeout: Duration::from_secs(5),
+            lifetime: None,
         }
     }
     pub fn suggest(
@@ -200,7 +214,13 @@ impl Service {
             .get_or_insert_with(|| {
                 let mut command = Command::new(&self.config.key_command[0]);
                 command.args(&self.config.key_command[1..]);
-                let bytes = run(&mut command, vec![], self.timeout, "Key command")?;
+                let bytes = run(
+                    &mut command,
+                    vec![],
+                    self.timeout,
+                    "Key command",
+                    self.lifetime.as_ref(),
+                )?;
                 let text = String::from_utf8(bytes).map_err(|_| "Key command: 不正な出力")?;
                 let key = text.trim_end_matches(['\r', '\n']);
                 if key.is_empty() || key.chars().any(char::is_control) {
@@ -246,6 +266,7 @@ impl Service {
             config.into_bytes(),
             self.timeout,
             "Jev HTTP",
+            self.lifetime.as_ref(),
         )?;
         decision(&bytes, &body)
     }

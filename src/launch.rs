@@ -1,3 +1,4 @@
+use crate::pane::{Lifetime, kill_group};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -86,24 +87,30 @@ pub trait Host {
 #[derive(Clone)]
 pub struct CliHost {
     pub binary: std::ffi::OsString,
+    pub lifetime: Option<Lifetime>,
 }
 impl Default for CliHost {
     fn default() -> Self {
         Self {
             binary: std::env::var_os("HERDR_BIN_PATH").unwrap_or_else(|| "herdr".into()),
+            lifetime: None,
         }
     }
 }
 impl Host for CliHost {
     fn call(&mut self, args: &[String]) -> Result<Value> {
-        let mut child = Command::new(&self.binary)
+        let mut command = Command::new(&self.binary);
+        command
             .args(args)
             .env_remove("CODEX_THREAD_ID")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| e.to_string())?;
+            .stderr(Stdio::piped());
+        let mut child = match &self.lifetime {
+            Some(lifetime) => lifetime.spawn(&mut command),
+            None => command.spawn(),
+        }
+        .map_err(|e| e.to_string())?;
         // Drain both pipes while waiting, including large workspace lists and error output.
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
@@ -117,23 +124,24 @@ impl Host for CliHost {
         let err = read(Box::new(stderr));
         let start = Instant::now();
         let status = loop {
+            if self.lifetime.as_ref().is_some_and(Lifetime::cancelled) {
+                break Err("Plugin pane closed".into());
+            }
             match child.try_wait() {
                 Ok(Some(status)) => break Ok(status),
                 Ok(None) if start.elapsed() < Duration::from_secs(75) => {
                     thread::sleep(Duration::from_millis(10))
                 }
-                Ok(None) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break Err("Herdr command timed out".to_string());
-                }
-                Err(e) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break Err(e.to_string());
-                }
+                Ok(None) => break Err("Herdr command timed out".into()),
+                Err(e) => break Err(e.to_string()),
             }
         };
+        if self.lifetime.is_some() {
+            kill_group(&child);
+        } else if status.is_err() {
+            let _ = child.kill();
+        }
+        let _ = child.wait();
         let output = out
             .join()
             .map_err(|_| "stdout reader failed")?
@@ -248,19 +256,48 @@ fn run(request: &Request, host: &mut impl Host) -> Result<()> {
     Ok(())
 }
 
+pub fn notify_failure(error: &str, host: &mut impl Host) -> Result<()> {
+    let notification = host.call(&words(&[
+        "notification",
+        "show",
+        "Quick Launch failed",
+        "--body",
+        error,
+    ]));
+    Err(match notification {
+        Ok(_) => error.into(),
+        Err(_) => format!("{error}; notification failed"),
+    })
+}
+
 pub fn launch(request: &Request, host: &mut impl Host) -> Result<()> {
-    if let Err(error) = run(request, host) {
-        let notification = host.call(&words(&[
-            "notification",
-            "show",
-            "Quick Launch failed",
-            "--body",
-            &error,
-        ]));
-        return Err(match notification {
-            Ok(_) => error,
-            Err(_) => format!("{error}; notification failed"),
-        });
+    match run(request, host) {
+        Ok(()) => Ok(()),
+        Err(error) => notify_failure(&error, host),
     }
+}
+
+pub fn open_plugin(host: &mut impl Host, pane: &str) -> Result<()> {
+    let response = host
+        .call(&words(&["pane", "get", pane]))
+        .map_err(|_| "Could not inspect the invoking pane")?;
+    let cwd = response["pane"]["foreground_cwd"]
+        .as_str()
+        .ok_or("Invoking pane has no live cwd")?;
+    if !Path::new(cwd).is_absolute() || !Path::new(cwd).is_dir() {
+        return Err("Invoking pane cwd must be an existing absolute directory".into());
+    }
+    host.call(&words(&[
+        "plugin",
+        "pane",
+        "open",
+        "--plugin",
+        "herdr-quick-launch",
+        "--entrypoint",
+        "popup",
+        "--cwd",
+        cwd,
+    ]))
+    .map_err(|_| "Could not open Quick Launch")?;
     Ok(())
 }

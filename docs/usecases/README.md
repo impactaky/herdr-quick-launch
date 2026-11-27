@@ -55,7 +55,7 @@ workspace、tab、pane、agent、popup は Herdr の語彙に従います。Quic
 ## 実装の前提
 
 - `--cwd` で起点を渡す。設定と build、操作方法は [README](../../README.md) を参照。
-- workspace / tab 作成 → shell の準備待ち → agent 起動 → 入力待ち → prompt 送信。popup を閉じても worker は続く。
+- workspace / tab 作成 → shell の準備待ち → agent 起動 → 入力待ち → prompt 送信。plugin は処理中に「Launching…」を表示する。standalone は popup をすぐに閉じ、worker が続ける。
 - 前回の agent・model・effort を保存する。新規 workspace と新しい tab の label は `Quick Launch`。起動失敗の通知は失敗した段階や定型の理由だけを表示する。
 - Claude: `--model <model> --effort <low|medium|high|max>`。
 - Codex: `--no-daemon --model <model> -c model_reasoning_effort="<none|minimal|low|medium|high|xhigh>"`。

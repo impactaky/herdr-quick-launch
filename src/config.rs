@@ -3,6 +3,7 @@ use ratatui::style::Color;
 use serde::Deserialize;
 use std::{
     env, fs,
+    io::ErrorKind,
     path::{Path, PathBuf},
 };
 
@@ -15,6 +16,35 @@ pub fn state_dir() -> PathBuf {
     xdg("XDG_STATE_HOME", ".local/state").join("herdr-quick-launch")
 }
 
+pub fn plugin_dir(variable: &str, plugin: bool) -> Result<Option<PathBuf>> {
+    let path = plugin
+        .then(|| env::var_os(variable))
+        .flatten()
+        .map(PathBuf::from);
+    if let Some(dir) = &path {
+        if !dir.is_absolute() {
+            return Err(format!("{variable} must be an absolute directory"));
+        }
+        match fs::symlink_metadata(dir) {
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            _ if dir.is_dir() => {}
+            _ => return Err(format!("{variable} is not an accessible directory")),
+        }
+    }
+    Ok(path)
+}
+
+fn read_optional(path: &Path) -> Result<Option<String>> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == ErrorKind::NotFound => match fs::symlink_metadata(path) {
+            Err(probe) if probe.kind() == ErrorKind::NotFound => Ok(None),
+            _ => Err(format!("{}: {e}", path.display())),
+        },
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Models {
@@ -24,17 +54,30 @@ pub struct Models {
     pub suggest: crate::suggest::Config,
 }
 impl Models {
-    pub fn load(path: Option<&Path>) -> Result<Self> {
-        let default = xdg("XDG_CONFIG_HOME", ".config").join("herdr-quick-launch/models.toml");
-        let path = path.unwrap_or(&default);
-        let text = match fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && path == default => {
-                include_str!("../models.toml").to_owned()
+    pub fn load(path: Option<&Path>, plugin: bool) -> Result<Self> {
+        let model_file = if let Some(path) = path {
+            let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            Some((path.to_owned(), text))
+        } else {
+            let plugin_path =
+                plugin_dir("HERDR_PLUGIN_CONFIG_DIR", plugin)?.map(|dir| dir.join("models.toml"));
+            let legacy_path =
+                xdg("XDG_CONFIG_HOME", ".config").join("herdr-quick-launch/models.toml");
+            let mut found = None;
+            for path in plugin_path.into_iter().chain([legacy_path]) {
+                if let Some(text) = read_optional(&path)? {
+                    found = Some((path, text));
+                    break;
+                }
             }
-            Err(e) => return Err(format!("{}: {e}", path.display())),
+            found
         };
-        let models: Self = toml::from_str(&text).map_err(|e| e.to_string())?;
+        let models: Self = match model_file {
+            Some((path, text)) => {
+                toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?
+            }
+            None => toml::from_str(include_str!("../models.toml")).map_err(|e| e.to_string())?,
+        };
         models.suggest.validate()?;
         for kind in ["claude", "codex"] {
             if models.for_kind(kind).is_empty() {
@@ -58,16 +101,30 @@ impl Models {
             &self.claude
         }
     }
-    pub fn selection(&self, state: &Path) -> Selection {
-        fs::read(state.join("preferences.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Selection>(&bytes).ok())
+    pub fn selection(&self, state: &Path, plugin_state: Option<&Path>) -> Result<Selection> {
+        let legacy = || {
+            fs::read(state.join("preferences.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Selection>(&bytes).ok())
+        };
+        let saved = if let Some(dir) = plugin_state {
+            let path = dir.join("preferences.json");
+            match read_optional(&path)? {
+                Some(text) => Some(
+                    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
+                ),
+                None => legacy(),
+            }
+        } else {
+            legacy()
+        };
+        Ok(saved
             .filter(|s| s.args().is_ok() && self.for_kind(&s.kind).contains(&s.model))
             .unwrap_or_else(|| Selection {
                 kind: "claude".into(),
                 model: self.claude[0].clone(),
                 effort: "medium".into(),
-            })
+            }))
     }
 }
 

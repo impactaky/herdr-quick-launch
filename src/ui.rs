@@ -99,9 +99,9 @@ impl App {
     pub fn begin_suggestion(
         &mut self,
         work: impl FnOnce(String, Vec<Workspace>) -> Result<Decision> + Send + 'static,
-    ) {
+    ) -> Option<std::thread::JoinHandle<()>> {
         if self.suggestion.is_some() {
-            return;
+            return None;
         }
         let (sender, receiver) = mpsc::channel();
         self.suggestion = Some(receiver);
@@ -109,9 +109,9 @@ impl App {
         self.auto_confidence = None;
         let prompt = self.editor.text.clone();
         let workspaces = self.workspaces.clone();
-        std::thread::spawn(move || {
+        Some(std::thread::spawn(move || {
             let _ = sender.send(work(prompt, workspaces));
-        });
+        }))
     }
     pub fn poll_suggestion(&mut self) -> bool {
         let Some(receiver) = &self.suggestion else {

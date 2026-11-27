@@ -8,8 +8,14 @@ description = "Open a popup to launch an agent from a prompt."
 [[build]]
 command = ["cargo", "install", "--path", ".", "--root", ".", "--locked", "--force", "--no-track"]
 
+[[actions]]
+id = "open"
+title = "Open Quick Launch"
+contexts = ["pane"]
+command = ["sh", "-c", 'exec "$HERDR_PLUGIN_ROOT/bin/herdr-quick-launch" --plugin-open']
+
 [[panes]]
 id = "popup"
 title = "Quick Launch"
 placement = "overlay"
-command = ["sh", "-c", 'exec "$HERDR_PLUGIN_ROOT/bin/herdr-quick-launch" --cwd "$PWD"']
+command = ["sh", "-c", 'exec "$HERDR_PLUGIN_ROOT/bin/herdr-quick-launch" --plugin-pane --cwd "$PWD"']

@@ -4,7 +4,7 @@ Herdr の popup に prompt を書いて Enter を押すと、開いた場所を�
 
 ## Herdr plugin として使う
 
-Linux、edition 2024 対応の Rust toolchain、Herdr 0.9.5 以上、および起動する `claude` / `codex` CLI が必要です。
+Linux、Rust 1.88.0 以上の toolchain、Herdr 0.9.5 以上、および起動する `claude` / `codex` CLI が必要です。
 
 GitHub から入れる場合は `OWNER/REPO` を公開先に置き換えます。インストール時に、同梱の manifest に従い `Cargo.lock` の依存バージョンで release binary をビルドします。
 
@@ -20,10 +20,11 @@ herdr plugin link "$PWD" --enabled
 herdr plugin list
 ```
 
-起点にしたいディレクトリから overlay を開きます。Herdr は `--cwd` を省略すると plugin のディレクトリで開くため、呼び出し元の `"$PWD"` を明示します。
+Herdr の session 内で action を一覧に表示し、`herdr-quick-launch.open` を実行できます。action は呼び出し元の pane ID で現在の foreground cwd を取得し、そのディレクトリで overlay を開きます。
 
 ```bash
-herdr plugin pane open --plugin herdr-quick-launch --entrypoint popup --cwd "$PWD"
+herdr plugin action list --plugin herdr-quick-launch
+herdr plugin action invoke herdr-quick-launch.open
 ```
 
 prefix → Space で開くには、Herdr の `config.toml` に次の binding を追加し、設定を reload します。同じキーの binding があれば置き換えます。
@@ -31,11 +32,18 @@ prefix → Space で開くには、Herdr の `config.toml` に次の binding を
 ```toml
 [[keys.command]]
 key = "prefix+space"
-type = "shell"
-command = 'herdr plugin pane open --plugin herdr-quick-launch --entrypoint popup --cwd "$PWD"'
+type = "plugin_action"
+command = "herdr-quick-launch.open"
 ```
 
-起点を固定する場合は、上の command の `"$PWD"` を `"/path/to/my project"` のような絶対パスに置き換えます。既存 workspace を入れ先に選んだ場合も、この起点から起動します。
+shell から開く場合や起点を固定する場合は、pane entrypoint に `--cwd` を明示します。既存 workspace を入れ先に選んだ場合も、この起点から起動します。
+
+```bash
+herdr plugin pane open --plugin herdr-quick-launch --entrypoint popup --cwd "$PWD"
+herdr plugin pane open --plugin herdr-quick-launch --entrypoint popup --cwd "/path/to/my project"
+```
+
+固定の起点をキーに割り当てる場合は、binding の `type` を `"shell"` にして、上の固定パス付きコマンドを `command` に設定します。
 
 ## Standalone で使う
 
@@ -63,7 +71,7 @@ command = '"/path/to/herdr-quick-launch" --cwd "/path/to/my project"'
 
 | 操作 | 動作 |
 |---|---|
-| Prompt で Enter / Launch をクリック | popup を閉じ、裏で agent を起動して prompt を送信 |
+| Prompt で Enter / Launch をクリック | plugin は「Launching…」を表示し、起動処理を終えて閉じる。standalone はすぐに閉じ、worker が起動を続ける |
 | Ctrl+J | prompt 内で改行 |
 | Ctrl+G / 入れ先の右の `[Suggest]` | Jev で入れ先を提案 |
 | Tab / Shift+Tab | Prompt → Agent → Model → Effort → 入れ先 → Launch → Cancel → Suggest を移動 |
@@ -71,7 +79,7 @@ command = '"/path/to/herdr-quick-launch" --cwd "/path/to/my project"'
 | 一覧で ↑ / ↓ / Home / End、Enter | 項目を移動して選択 |
 | 一覧の項目をクリック / ホイール | 選択 / 移動 |
 | Prompt をクリック、矢印 / Home / End | cursor を移動 |
-| Esc / Ctrl+C / Cancel | 何も作らず閉じる |
+| Esc / Ctrl+C / Cancel | 入力中は何も作らず閉じる |
 
 空白だけの prompt では起動せず、その場で入力を続けられます。貼り付けた複数行はそのまま保持します。workspace 一覧は初回描画後に取得するため、server の応答を待たずに入力できます。取得失敗時は下部に表示し、新規 workspace への起動は使えます。
 
@@ -79,7 +87,14 @@ command = '"/path/to/herdr-quick-launch" --cwd "/path/to/my project"'
 
 ## Model と前回の選択
 
-`$XDG_CONFIG_HOME/herdr-quick-launch/models.toml`（未設定なら `~/.config/herdr-quick-launch/models.toml`）で候補を設定できます。省略時は同梱の [models.toml](models.toml) を使います。`--models <path>` で別ファイルを指定することもできます。
+model 候補は `--models <path>`、plugin の `$HERDR_PLUGIN_CONFIG_DIR/models.toml`、`$XDG_CONFIG_HOME/herdr-quick-launch/models.toml`（未設定なら `~/.config/herdr-quick-launch/models.toml`）、同梱の [models.toml](models.toml) の順に探します。`--models` で指定したファイルは必須です。それ以外の上書き用ファイルは、存在しない場合に次の候補を探します。読み込めないファイルや不正な TOML はエラーになります。standalone は plugin の環境変数を無視します。
+
+plugin の候補を編集するには、たとえば次を実行します。
+
+```bash
+config_dir=$(herdr plugin config-dir herdr-quick-launch)
+"${EDITOR:-vi}" "$config_dir/models.toml"
+```
 
 ```toml
 claude = ["opus", "sonnet", "haiku"]
@@ -93,13 +108,13 @@ codex = ["gpt-6.1-sol", "gpt-6-sol"]
 | claude | low, medium, high, max | `--model <model> --effort <effort>` |
 | codex | none, minimal, low, medium, high, xhigh | `--no-daemon --model <model> -c model_reasoning_effort="<effort>"` |
 
-起動時の選択を `$XDG_STATE_HOME/herdr-quick-launch/preferences.json`（未設定なら `~/.local/state/herdr-quick-launch/preferences.json`）へ保存します。初回は claude / 最初の model / medium。入れ先は毎回「新規 workspace」です。prompt 自体は保存しません。
+plugin は起動時の選択を `$HERDR_PLUGIN_STATE_DIR/preferences.json` にアトミックに保存します。plugin のファイルがまだなければ、standalone の `$XDG_STATE_HOME/herdr-quick-launch/preferences.json`（未設定なら `~/.local/state/herdr-quick-launch/preferences.json`）から前回の選択を読み込みます。plugin の状態ディレクトリが環境にない場合と standalone の保存先はこの XDG パスです。不正な plugin の JSON はエラーになります。有効な保存済みの選択がなければ claude / 最初の model / medium で開きます。入れ先は毎回「新規 workspace」です。prompt 自体は保存しません。
 
 ## 入れ先の提案
 
 prompt を書き、入れ先の右の `[Suggest]` をクリックするか Ctrl+G を押します。判定中は入力を続けられ、重ねて押しても二重に送信しません。確からしさが既定の 70% 以上なら入れ先を選び `auto NN%` を表示します。`new` は「新規 workspace」です。未満なら入れ先を変えず「提案なし（最大 NN% 候補）」を表示します。結果を見て Enter で起動するか、入れ先を手で選び直せます。agent・model・effort は変更しません。
 
-判定中に Prompt または Launch で Enter を押すと、その時の入れ先で起動し、後から届く結果を捨てます。key の取得失敗、HTTP エラー、時間切れは一行で表示し、そのまま起動できます。workspace 一覧の読み込みが終わるまでは提案できません。
+判定中に Prompt または Launch で Enter を押すと、その時の入れ先で起動し、後から届く結果を捨てます。plugin は起動に移るときや入力を取り消したときに、実行中の提案コマンドを停止します。key の取得失敗、HTTP エラー、時間切れは一行で表示し、そのまま起動できます。workspace 一覧の読み込みが終わるまでは提案できません。
 
 **外部送信:** 提案を押した時だけ、prompt の全文と、既存 workspace の label・repo 名・各 workspace 内の agent の公開タイトル（`tokens.public_title`、最大3件）を [Command Code Provider API](https://commandcode.ai/docs/provider) の Jev に送ります。非公開の terminal title や repo の絶対パスは送りません。Jev は ZDR に対応しないため、内容が保持され得ます。`x-cmd-zdr` は付けません。提案を押すまでは key command も HTTP も実行しません。
 
@@ -127,17 +142,25 @@ Herdr の `HERDR_CONFIG_PATH`、または `$XDG_CONFIG_HOME/herdr/config.toml`�
 
 ## 起動処理と失敗時
 
-同じ binary の worker を別の POSIX session に切り離します。`workspace create` / `tab create` に `--no-focus` と `--env CODEX_THREAD_ID=` を渡し、作成された pane の shell を待ち、`agent start` → `agent wait --until idle --until done` → `agent prompt` の順に実行します。新規 workspace と新しい tab の label はどちらも `Quick Launch` です。prompt と引数は shell を通さず渡します。
+plugin は `Launching…` の表示中に追加入力を受け付けず、pane 内で起動を完了します。standalone では同じ binary の worker を別の POSIX session に切り離します。どちらも `workspace create` / `tab create` に `--no-focus` と `--env CODEX_THREAD_ID=` を渡し、作成された pane の shell を待ち、`agent start` → `agent wait --until idle --until done` → `agent prompt` の順に実行します。新規 workspace と新しい tab の label はどちらも `Quick Launch` です。prompt と引数は shell を通さず渡します。
 
-shell の準備は最大約10秒、agent の起動・入力待ちはそれぞれ60秒待ちます。失敗時は作成済み workspace / tab を残し、`Quick Launch failed` の通知を1件出します。本文には失敗した段階や定型の理由だけを表示します。prompt の送信は再試行しません。worker を開始できない場合は popup 内にエラーを表示します。`HERDR_BIN_PATH` で Herdr CLI を差し替えられます。
+shell の準備は最大約10秒、agent の起動・入力待ちはそれぞれ60秒待ちます。失敗時は作成済み workspace / tab を残し、`Quick Launch failed` の通知を1件出します。本文には失敗した段階や定型の理由だけを表示します。prompt の送信は再試行しません。plugin は送信に成功すると `Quick Launch complete` を通知し、成功時も失敗時も pane を閉じます。pane を外から閉じると、残りの起動処理と補助コマンドを停止します。Herdr がすでに作成した workspace や起動した agent は残ります。standalone で worker を開始できない場合は popup 内にエラーを表示します。`HERDR_BIN_PATH` で Herdr CLI を差し替えられます。
+
+## メンテナー向け
+
+公開するときは公開 GitHub リポジトリの既定ブランチにルートの `herdr-plugin.toml` を置き、Marketplace 用に GitHub topic `herdr-plugin` を付けます。リリースタグを作ったら、公開先とタグを指定し、新しい Herdr 環境でインストール、action の実行、Esc での取消まで確認します。[Herdr の Marketplace 掲載条件](https://herdr.dev/tui/docs/plugins/#marketplace)
+
+```bash
+herdr plugin install OWNER/REPO --ref v0.1.0
+```
 
 ## 検証
 
 テストと計測には Python 3、実機撮影には tmux を使います。
 
 ```bash
-cargo test
-cargo build --release
+cargo test --locked
+cargo build --release --locked
 python3 scripts/measure-startup.py target/release/herdr-quick-launch --cwd "$PWD"
 python3 scripts/check-background.py /tmp/quick-launch-popup.ansi
 ```
@@ -148,7 +171,9 @@ python3 scripts/check-background.py /tmp/quick-launch-popup.ansi
 
 `cargo test --test suggest` は local HTTP server と fake key command で request・提案・失敗・入力を検査します。
 
-`cargo test` は fake Host によるコマンド列、TestBackend による描画・入力、fake CLI と実際の PTY による worker の切り離しを検査します。実 agent の起動は行いません。
+`cargo test --locked` は fake Host によるコマンド列、TestBackend による描画・入力、fake CLI と実際の PTY による plugin と standalone の起動・取消・設定の優先順位を検査します。実 agent の起動は行いません。
+
+Linux x86_64 の Rust 1.88.0 で、上記の manifest と同じ `cargo install --path . --root . --locked --force --no-track` が成功することを確認しています。
 
 依存版は ratatui **0.30.0**、crossterm **0.29.0**、unicode-width **0.2.2**（Herdr 0.9.5 と同じ）。ほかに serde / serde_json、toml、unicode-segmentation、libc を使います。解決された版は `Cargo.lock` に固定しています。
 

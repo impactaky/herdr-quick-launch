@@ -35,6 +35,8 @@ print(json.dumps({'result': result}))
 
 
 def case(binary, directory, mode):
+    plugin = mode.startswith('plugin-')
+    pending = mode.endswith('pending')
     requests = []
     received = threading.Event()
     release = threading.Event()
@@ -48,7 +50,7 @@ def case(binary, directory, mode):
             assert self.headers['Authorization'] == 'Bearer ' + SECRET
             requests.append(body)
             received.set()
-            if mode == 'pending':
+            if pending:
                 release.wait(3)
             result = {'answers': {'destination': {'choice': 'w7', 'confidence': .96}}}
             data = json.dumps(result).encode()
@@ -68,7 +70,11 @@ def case(binary, directory, mode):
     fake.chmod(0o700)
     key = directory / 'key.sh'
     key_calls = directory / 'key-calls'
-    key.write_text(f"printf x >> '{key_calls}'\nprintf '%s\\n' '{SECRET}'\n")
+    key_pids = directory / 'key-pids'
+    if mode == 'plugin-cancel-key':
+        key.write_text(f"sleep 30 &\nprintf '%s %s' \"$$\" \"$!\" > '{key_pids}'\nwait\n")
+    else:
+        key.write_text(f"printf x >> '{key_calls}'\nprintf '%s\\n' '{SECRET}'\n")
     models = directory / 'models.toml'
     models.write_text('claude=["opus"]\ncodex=["gpt"]\n[suggest]\n'
                       f'key_command=["sh", {json.dumps(str(key))}]\n'
@@ -82,7 +88,11 @@ def case(binary, directory, mode):
                XDG_STATE_HOME=str(state), FAKE_LOG=str(log), TERM='xterm-256color')
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 18, 95, 0, 0))
-    child = subprocess.Popen([binary, '--cwd', str(directory), '--models', str(models)],
+    command = [binary, '--cwd', str(directory), '--models', str(models)]
+    if plugin:
+        command.append('--plugin-pane')
+        env['HERDR_PLUGIN_STATE_DIR'] = str(state / 'herdr-quick-launch')
+    child = subprocess.Popen(command,
                              stdin=slave, stdout=slave, stderr=slave, env=env)
     os.close(slave)
     output = bytearray()
@@ -110,6 +120,21 @@ def case(binary, directory, mode):
         os.write(master, b'\r')  # Keep the current new-workspace selection.
         assert not key_calls.exists() and not requests
         os.write(master, b'\x07')  # Ctrl+G
+        if mode == 'plugin-cancel-key':
+            drain_until(lambda: key_pids.exists() and len(key_pids.read_text().split()) == 2)
+            os.write(master, b'\x1b')
+            child.wait(timeout=2)
+            assert child.returncode == 0
+            for pid in key_pids.read_text().split():
+                stat = Path(f'/proc/{pid}/stat')
+                try:
+                    assert stat.read_text().rsplit(')', 1)[1].split()[0] == 'Z'
+                except FileNotFoundError:
+                    pass
+            assert not requests
+            assert all(json.loads(line)[:2] == ['workspace', 'list']
+                       for line in log.read_text().splitlines())
+            return
         assert received.wait(3)
         if mode == 'success':
             # ratatui may skip the unchanged space with a cursor movement.
@@ -150,7 +175,7 @@ def case(binary, directory, mode):
 
 
 with tempfile.TemporaryDirectory(prefix='ql-suggest-pty-') as temporary:
-    for mode in ['success', 'pending']:
+    for mode in ['success', 'pending', 'plugin-pending', 'plugin-cancel-key']:
         directory = Path(temporary) / mode
         directory.mkdir()
         case(sys.argv[1], directory, mode)
