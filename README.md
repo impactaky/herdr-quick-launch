@@ -30,6 +30,8 @@ The sidebar gains a workspace named **Quick Launch**. The plugin shows **Launchi
 
 Suppose you already have a `docs-review` workspace and want the review in a new tab there. Open **入れ先** (destination), choose `docs-review`, then click **Launch**. Quick Launch creates a fresh tab named **Quick Launch** there. The agent still starts in the directory of the pane that opened the launcher. Choosing a workspace determines where the tab appears.
 
+To add the tab to the workspace you are working in, open **入れ先** and pick the entry marked **· 現在** (current) right below **新規 workspace**: press **Enter**, **↓**, **Enter**.
+
 ![The destination menu with the existing docs-review workspace highlighted beneath the new-workspace option](docs/images/destination.png)
 
 ## Choose the agent, model and effort

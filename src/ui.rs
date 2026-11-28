@@ -20,6 +20,9 @@ pub struct Workspace {
     pub label: String,
     #[serde(default)]
     pub worktree: Option<Worktree>,
+    /// The workspace Herdr has focused, i.e. the one Quick Launch was opened from.
+    #[serde(default)]
+    pub focused: bool,
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct Worktree {
@@ -95,6 +98,13 @@ impl App {
             auto_confidence: None,
             suggestion: None,
         }
+    }
+    /// Store the server's workspace list with the focused workspace first, so the
+    /// current workspace sits right below 「新規 workspace」.
+    pub fn set_workspaces(&mut self, mut workspaces: Vec<Workspace>) {
+        workspaces.sort_by_key(|w| !w.focused);
+        self.workspaces = workspaces;
+        self.workspaces_loaded = true;
     }
     pub fn begin_suggestion(
         &mut self,
@@ -192,11 +202,10 @@ impl App {
                 .map(|s| (*s).into())
                 .collect(),
             4 => std::iter::once("新規 workspace".into())
-                .chain(
-                    self.workspaces
-                        .iter()
-                        .map(|w| format!("{} ({})", w.label, w.workspace_id)),
-                )
+                .chain(self.workspaces.iter().map(|w| {
+                    let current = if w.focused { " · 現在" } else { "" };
+                    format!("{} ({}){current}", w.label, w.workspace_id)
+                }))
                 .collect(),
             _ => vec![],
         }
@@ -428,13 +437,19 @@ impl App {
             .workspace
             .checked_sub(1)
             .and_then(|i| self.workspaces.get(i))
-            .map(|w| w.label.as_str())
-            .unwrap_or("新規 workspace");
+            .map(|w| {
+                if w.focused {
+                    format!("{} · 現在", w.label)
+                } else {
+                    w.label.clone()
+                }
+            })
+            .unwrap_or_else(|| "新規 workspace".into());
         for (i, (name, value)) in [
             ("Agent", self.selection.kind.as_str()),
             ("Model", self.selection.model.as_str()),
             ("Effort", self.selection.effort.as_str()),
-            ("入れ先", into),
+            ("入れ先", into.as_str()),
         ]
         .iter()
         .enumerate()
