@@ -72,22 +72,20 @@ herdr plugin link "$PWD" --enabled
 
 ## Run a standalone binary
 
-[GitHub Releases](https://github.com/impactaky/herdr-quick-launch/releases) has one archive and SHA256 file per platform:
+[GitHub Releases](https://github.com/impactaky/herdr-quick-launch/releases) has one archive and SHA256 file per platform. The Linux binaries are statically linked against musl, so they run on any distribution regardless of its glibc version:
 
 | Archive | Platform |
 |---|---|
-| `herdr-quick-launch-linux-x86_64-musl.tar.gz` | Linux x86_64, statically linked (any distribution) |
-| `herdr-quick-launch-linux-aarch64-musl.tar.gz` | Linux aarch64, statically linked (any distribution) |
-| `herdr-quick-launch-linux-x86_64.tar.gz` | Linux x86_64, glibc 2.39 or newer |
-| `herdr-quick-launch-linux-aarch64.tar.gz` | Linux aarch64, glibc 2.39 or newer |
+| `herdr-quick-launch-linux-x86_64.tar.gz` | Linux x86_64 |
+| `herdr-quick-launch-linux-aarch64.tar.gz` | Linux aarch64 |
 | `herdr-quick-launch-macos-aarch64.tar.gz` | macOS on Apple silicon |
 | `herdr-quick-launch-macos-x86_64.tar.gz` | macOS on Intel |
 
 Download the archive for your platform and its SHA256 file into the same directory. From a Herdr pane on Linux:
 
 ```sh
-sha256sum -c herdr-quick-launch-linux-x86_64-musl.tar.gz.sha256 &&
-  tar -xzf herdr-quick-launch-linux-x86_64-musl.tar.gz &&
+sha256sum -c herdr-quick-launch-linux-x86_64.tar.gz.sha256 &&
+  tar -xzf herdr-quick-launch-linux-x86_64.tar.gz &&
   ./herdr-quick-launch --cwd "$PWD"
 ```
 

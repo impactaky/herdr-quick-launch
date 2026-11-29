@@ -71,10 +71,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-x86_64, runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu, locale: C.UTF-8 }
-          - { name: linux-x86_64-musl, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl, locale: C.UTF-8 }
-          - { name: linux-aarch64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, locale: C.UTF-8 }
-          - { name: linux-aarch64-musl, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, locale: C.UTF-8 }
+          # Linux binaries link musl statically so they run on any distribution.
+          - { name: linux-x86_64, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl, locale: C.UTF-8 }
+          - { name: linux-aarch64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, locale: C.UTF-8 }
           - { name: macos-x86_64, runner: macos-15-intel, target: x86_64-apple-darwin, locale: en_US.UTF-8 }
           - { name: macos-aarch64, runner: macos-15, target: aarch64-apple-darwin, locale: en_US.UTF-8 }
     runs-on: ${{ matrix.runner }}
