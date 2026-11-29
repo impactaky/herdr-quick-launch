@@ -70,15 +70,28 @@ cargo install --path . --root . --locked --force --no-track
 herdr plugin link "$PWD" --enabled
 ```
 
-## Run the standalone Linux x86_64 binary
+## Run a standalone binary
 
-Download the archive and its SHA256 file from [GitHub Releases](https://github.com/impactaky/herdr-quick-launch/releases) into the same directory. From a Herdr pane:
+[GitHub Releases](https://github.com/impactaky/herdr-quick-launch/releases) has one archive and SHA256 file per platform:
+
+| Archive | Platform |
+|---|---|
+| `herdr-quick-launch-linux-x86_64-musl.tar.gz` | Linux x86_64, statically linked (any distribution) |
+| `herdr-quick-launch-linux-aarch64-musl.tar.gz` | Linux aarch64, statically linked (any distribution) |
+| `herdr-quick-launch-linux-x86_64.tar.gz` | Linux x86_64, glibc 2.39 or newer |
+| `herdr-quick-launch-linux-aarch64.tar.gz` | Linux aarch64, glibc 2.39 or newer |
+| `herdr-quick-launch-macos-aarch64.tar.gz` | macOS on Apple silicon |
+| `herdr-quick-launch-macos-x86_64.tar.gz` | macOS on Intel |
+
+Download the archive for your platform and its SHA256 file into the same directory. From a Herdr pane on Linux:
 
 ```sh
-sha256sum -c herdr-quick-launch-linux-x86_64.tar.gz.sha256 &&
-  tar -xzf herdr-quick-launch-linux-x86_64.tar.gz &&
+sha256sum -c herdr-quick-launch-linux-x86_64-musl.tar.gz.sha256 &&
+  tar -xzf herdr-quick-launch-linux-x86_64-musl.tar.gz &&
   ./herdr-quick-launch --cwd "$PWD"
 ```
+
+On macOS, check the archive with `shasum -a 256 -c` instead of `sha256sum -c`. The binary is not signed or notarized, so a browser download may need `xattr -d com.apple.quarantine herdr-quick-launch` before it runs. The Herdr plugin manifest still targets Linux only; on macOS use the standalone popup binding below.
 
 The prebuilt binary runs without a Rust toolchain. Standalone dismisses the editor immediately and delivers the prompt in the background. To open it as a Herdr popup, configure a `[[keys.command]]` binding with `type = "popup"`, `width = "70%"`, `height = "50%"` and a command such as `'"/absolute/path/herdr-quick-launch" --cwd "/path/to/my project"'`. Use `--background '#rrggbb'` to override the popup background if the active terminal theme differs from the local Herdr configuration.
 
@@ -86,4 +99,4 @@ The prebuilt binary runs without a Rust toolchain. Standalone dismisses the edit
 
 Run `cargo test --locked` and `cargo build --release --locked`. The tests exercise keyboard input, workspace and tab creation, prompt delivery, failure notifications and suggestions using fake services. The [use cases](usecases/) and [terminal capture guide](capture.md) are in Japanese.
 
-For a release, update the package version in `Cargo.toml` and `Cargo.lock`, match it in `herdr-plugin.toml`, and merge the tested commit into `main`. Push a stable `vMAJOR.MINOR.PATCH` tag for that commit. The [release workflow](../.github/workflows/ci-release.yml) tests, builds and publishes the Linux x86_64 archive and checksum. Verify the published tag in a fresh Herdr session by installing it, invoking the open action and cancelling with **Esc**.
+For a release, update the package version in `Cargo.toml` and `Cargo.lock`, match it in `herdr-plugin.toml`, and merge the tested commit into `main`. Push a stable `vMAJOR.MINOR.PATCH` tag for that commit. The [release workflow](../.github/workflows/ci-release.yml) tests, builds and publishes the archives and checksums listed above. Each platform builds and runs the tests natively on its own runner; the PTY integration tests run on Linux only. Verify the published tag in a fresh Herdr session by installing it, invoking the open action and cancelling with **Esc**.

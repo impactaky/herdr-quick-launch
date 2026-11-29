@@ -64,25 +64,65 @@ jobs:
               raise SystemExit("The release tag must match the versions in Cargo.toml and herdr-plugin.toml")
           PY
 
-      - name: Package Linux x86_64 binary
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu, locale: C.UTF-8 }
+          - { name: linux-x86_64-musl, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl, locale: C.UTF-8 }
+          - { name: linux-aarch64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, locale: C.UTF-8 }
+          - { name: linux-aarch64-musl, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, locale: C.UTF-8 }
+          - { name: macos-x86_64, runner: macos-15-intel, target: x86_64-apple-darwin, locale: en_US.UTF-8 }
+          - { name: macos-aarch64, runner: macos-15, target: aarch64-apple-darwin, locale: en_US.UTF-8 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust 1.88.0
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal
+          rustup target add --toolchain 1.88.0 ${{ matrix.target }}
+
+      # Every runner matches its target's OS and architecture, so the tests run natively.
+      - name: Run locked tests
+        env:
+          LC_ALL: ${{ matrix.locale }}
+          no_proxy: 127.0.0.1
+        run: cargo +1.88.0 test --locked --target ${{ matrix.target }}
+
+      - name: Build release binary
+        run: cargo +1.88.0 build --release --locked --target ${{ matrix.target }}
+
+      - name: Package binary
         if: github.ref_type == 'tag'
+        env:
+          ARCHIVE: herdr-quick-launch-${{ matrix.name }}.tar.gz
         run: |
           mkdir -p dist
-          tar -czf dist/herdr-quick-launch-linux-x86_64.tar.gz -C bin herdr-quick-launch -C .. LICENSE
+          tar -czf "dist/$ARCHIVE" -C "target/${{ matrix.target }}/release" herdr-quick-launch -C "$GITHUB_WORKSPACE" LICENSE
           cd dist
-          sha256sum herdr-quick-launch-linux-x86_64.tar.gz > herdr-quick-launch-linux-x86_64.tar.gz.sha256
+          if command -v sha256sum >/dev/null; then
+            sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
+          else
+            shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
+          fi
 
       - uses: actions/upload-artifact@v4
         if: github.ref_type == 'tag'
         with:
-          name: linux-x86_64-release
+          name: release-${{ matrix.name }}
           path: dist/
           if-no-files-found: error
           overwrite: true
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: check
+    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -92,8 +132,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: linux-x86_64-release
+          pattern: release-*
           path: dist
+          merge-multiple: true
 
       - name: Publish GitHub Release
         env:
@@ -102,7 +143,7 @@ jobs:
         run: |
           tag="$GITHUB_REF_NAME"
           cd dist
-          sha256sum -c herdr-quick-launch-linux-x86_64.tar.gz.sha256
+          sha256sum -c ./*.sha256
           if draft=$(gh release view "$tag" --json isDraft --jq '.isDraft'); then
             if [[ "$draft" == false ]]; then
               echo "Release already published."
@@ -111,7 +152,5 @@ jobs:
           else
             gh release create "$tag" --verify-tag --draft --generate-notes
           fi
-          gh release upload "$tag" --clobber \
-            herdr-quick-launch-linux-x86_64.tar.gz \
-            herdr-quick-launch-linux-x86_64.tar.gz.sha256
+          gh release upload "$tag" --clobber ./*.tar.gz ./*.sha256
           gh release edit "$tag" --draft=false
