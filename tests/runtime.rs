@@ -1,3 +1,6 @@
+// The PTY scripts inspect /proc to check that helper processes are gone.
+#![cfg(target_os = "linux")]
+
 fn run_pty_test(script: &str) {
     let output = std::process::Command::new("python3")
         .arg(script)

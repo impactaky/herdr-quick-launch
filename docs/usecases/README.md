@@ -65,7 +65,7 @@ workspace、tab、pane、agent、popup は Herdr の語彙に従います。Quic
 
 - Jev: `POST https://api.commandcode.ai/provider/v1/systemone`、`Authorization: Bearer <key>`。body は `model`・`state`・`questions`。choice の `criteria` は候補 ID と説明の object（`new` を含む）。response は `answers.destination.choice`・`confidence`・`probabilities`。`x-cmd-zdr` は付けない。
 - 公開タイトルは `herdr agent list` の `tokens.public_title`。`pane_id` の `:` の前が workspace ID。repo 名は workspace の `worktree.repo_name`。
-- key command・endpoint・model・閾値の設定は [README](../../README.md#入れ先の提案) を参照。PATH に glolias shim がなければ command の絶対パスを設定する。
+- key command・endpoint・model・閾値の設定は [設定リファレンス](../reference.md#settings) を参照。PATH に glolias shim がなければ command の絶対パスを設定する。
 
 ## Test case
 

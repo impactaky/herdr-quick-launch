@@ -238,6 +238,7 @@ fn agent_change_refreshes_model_and_effort_and_workspace_selection_keeps_id() {
             workspace_id: format!("w{i}"),
             label: format!("space {i}"),
             worktree: None,
+            focused: false,
         })
         .collect();
     a.focus = 4;
@@ -318,4 +319,33 @@ fn pasted_tabs_are_preserved_and_drawn_as_spaces() {
     let cursor = t.backend_mut().get_cursor_position().unwrap();
     assert_eq!((cursor.x, cursor.y), (p.x + 6, p.y + 1));
     assert_eq!(t.backend().buffer()[(p.x + 5, p.y + 1)].symbol(), "A");
+}
+#[test]
+fn focused_workspace_is_listed_first_and_marked_current() {
+    let mut a = app();
+    a.set_workspaces(
+        serde_json::from_value(json!([
+            {"workspace_id": "w1", "label": "alpha", "focused": false},
+            {"workspace_id": "w2", "label": "beta", "focused": true},
+            {"workspace_id": "w3", "label": "gamma"}
+        ]))
+        .unwrap(),
+    );
+    assert!(a.workspaces_loaded);
+    let ids: Vec<_> = a
+        .workspaces
+        .iter()
+        .map(|w| w.workspace_id.as_str())
+        .collect();
+    assert_eq!(ids, ["w2", "w1", "w3"]);
+    assert_eq!(a.request().workspace, None);
+    a.focus = 4;
+    a.event(key(KeyCode::Enter), AREA);
+    let menu = screen_text(&render(&mut a, AREA));
+    assert!(menu.contains("beta (w2) · 現在"), "{menu}");
+    for code in [KeyCode::Down, KeyCode::Enter] {
+        a.event(key(code), AREA);
+    }
+    assert_eq!(a.request().workspace.as_deref(), Some("w2"));
+    assert!(screen_text(&render(&mut a, AREA)).contains("beta · 現在"));
 }

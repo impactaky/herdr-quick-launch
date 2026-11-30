@@ -136,10 +136,7 @@ fn popup(cwd: String, models: Models, palette: Palette, measure: bool, plugin: b
             let mut redraw = app.poll_suggestion();
             if let Ok(result) = receiver.try_recv() {
                 match result {
-                    Ok(workspaces) => {
-                        app.workspaces = workspaces;
-                        app.workspaces_loaded = true;
-                    }
+                    Ok(workspaces) => app.set_workspaces(workspaces),
                     Err(error) if !plugin => {
                         app.message = format!("Workspace list unavailable: {error}")
                     }

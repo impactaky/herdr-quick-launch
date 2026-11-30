@@ -47,10 +47,12 @@ impl Lifetime {
         }
         let parent = std::process::id() as libc::pid_t;
         command.process_group(0);
-        // Keep helpers killable as a group. The kernel also stops the direct
-        // child if the pane is killed before it can handle its close signal.
+        // Keep helpers killable as a group. On Linux the kernel also stops the
+        // direct child if the pane is killed before it can handle its close
+        // signal; other platforms rely on the close signal and the group kill.
         unsafe {
             command.pre_exec(move || {
+                #[cfg(target_os = "linux")]
                 if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) == -1 {
                     return Err(io::Error::last_os_error());
                 }
