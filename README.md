@@ -9,7 +9,7 @@ Hand a task to a fresh Claude Code or Codex agent while you keep working in your
 1. On Linux, install the plugin with Herdr 0.9.5 or later and Rust 1.88.0 or later. Have the CLI for your chosen agent (`claude` or `codex`) installed and ready to use.
 
    ```sh
-   herdr plugin install impactaky/herdr-quick-launch --ref v0.1.0
+   herdr plugin install impactaky/herdr-quick-launch --ref v0.1.1
    ```
 
 2. From the Herdr pane whose directory you want the agent to use, open the launcher.
